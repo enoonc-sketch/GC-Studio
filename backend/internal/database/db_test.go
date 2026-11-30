@@ -23,16 +23,14 @@ func TestDatabaseInitMigrateBackupRestore(t *testing.T) {
 		t.Fatalf("Open failed: %v", err)
 	}
 
-	// First migration run applies v1 and v2.
 	rep1, err := db.Migrate(ctx, backupDir)
 	if err != nil {
 		t.Fatalf("first Migrate failed: %v", err)
 	}
-	if len(rep1.AppliedVersions) != 2 || rep1.AppliedVersions[0] != 1 || rep1.AppliedVersions[1] != 2 {
-		t.Fatalf("expected versions [1, 2] applied, got %+v", rep1)
+	if len(rep1.AppliedVersions) != 4 || rep1.AppliedVersions[0] != 1 || rep1.AppliedVersions[1] != 2 || rep1.AppliedVersions[2] != 3 || rep1.AppliedVersions[3] != 4 {
+		t.Fatalf("expected versions [1, 2, 3, 4] applied, got %+v", rep1)
 	}
 
-	// Second migration run is idempotent.
 	rep2, err := db.Migrate(ctx, backupDir)
 	if err != nil {
 		t.Fatalf("second Migrate failed: %v", err)
@@ -41,7 +39,6 @@ func TestDatabaseInitMigrateBackupRestore(t *testing.T) {
 		t.Fatalf("expected no pending migrations, got %+v", rep2)
 	}
 
-	// Seed default system_config.
 	if err := db.EnsureDefaultConfig(ctx, map[string]string{
 		"unit_system": "SI",
 		"app_version": "0.1.0",
@@ -55,7 +52,6 @@ func TestDatabaseInitMigrateBackupRestore(t *testing.T) {
 		t.Fatalf("expected SI, got %q err=%v", val, err)
 	}
 
-	// Insert an experiment via repository.
 	expRepo := NewExperimentRepo(db)
 	exp1 := experiment.Experiment{
 		ID:             "exp-001",
@@ -71,13 +67,11 @@ func TestDatabaseInitMigrateBackupRestore(t *testing.T) {
 		t.Fatalf("Create experiment failed: %v", err)
 	}
 
-	// Explicit backup.
 	backupFile := filepath.Join(backupDir, "manual_backup.db")
 	if err := db.Backup(ctx, backupFile); err != nil {
 		t.Fatalf("Backup failed: %v", err)
 	}
 
-	// Mutate DB after backup.
 	if err := cfgRepo.Set(ctx, "unit_system", "MUTATED"); err != nil {
 		t.Fatalf("Set mutated config failed: %v", err)
 	}
@@ -85,7 +79,6 @@ func TestDatabaseInitMigrateBackupRestore(t *testing.T) {
 		t.Fatalf("Close before restore failed: %v", err)
 	}
 
-	// Restore backup and verify original state returns.
 	if err := RestoreFile(backupFile, dbPath); err != nil {
 		t.Fatalf("RestoreFile failed: %v", err)
 	}
@@ -129,19 +122,29 @@ func TestAutoBackupBeforeUpgradeMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read 0002_column_library.sql failed: %v", err)
 	}
+	v3Bytes, err := migrations.FS.ReadFile("0003_seed_columns_length_variants.sql")
+	if err != nil {
+		t.Fatalf("read 0003_seed_columns_length_variants.sql failed: %v", err)
+	}
+	v4Bytes, err := migrations.FS.ReadFile("0004_imported_chromatograms.sql")
+	if err != nil {
+		t.Fatalf("read 0004_imported_chromatograms.sql failed: %v", err)
+	}
 
 	fsys := fstest.MapFS{
-		"0001_init.sql":           {Data: v1Bytes},
-		"0002_column_library.sql": {Data: v2Bytes},
-		"0003_add_marker.sql":     {Data: []byte("INSERT OR IGNORE INTO system_config (key, value, updated_at) VALUES ('migrated_v3', 'true', '2026-11-30T00:00:00Z');")},
+		"0001_init.sql":                         {Data: v1Bytes},
+		"0002_column_library.sql":               {Data: v2Bytes},
+		"0003_seed_columns_length_variants.sql": {Data: v3Bytes},
+		"0004_imported_chromatograms.sql":       {Data: v4Bytes},
+		"0005_add_marker.sql":                   {Data: []byte("INSERT OR IGNORE INTO system_config (key, value, updated_at) VALUES ('migrated_v5', 'true', '2026-11-30T00:00:00Z');")},
 	}
 
 	rep, err := db.MigrateFromFS(ctx, fsys, backupDir)
 	if err != nil {
 		t.Fatalf("upgrade MigrateFromFS failed: %v", err)
 	}
-	if len(rep.AppliedVersions) != 1 || rep.AppliedVersions[0] != 3 {
-		t.Fatalf("expected version [3] applied, got %+v", rep)
+	if len(rep.AppliedVersions) != 1 || rep.AppliedVersions[0] != 5 {
+		t.Fatalf("expected version [5] applied, got %+v", rep)
 	}
 	if rep.BackupPath == "" {
 		t.Fatalf("expected automatic pre-migration backup path")

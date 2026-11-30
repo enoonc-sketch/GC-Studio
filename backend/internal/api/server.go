@@ -7,13 +7,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/chromatogram"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/columnlib"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/compare"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/database"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/engineclient"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/experiment"
@@ -36,6 +39,9 @@ type ExperimentService interface {
 // SimulationService abstracts simulation preview, run, and lookup operations.
 type SimulationService interface {
 	Preview(ctx context.Context, in simulation.SimulationInput) (simulation.SimulationResult, error)
+	ProgrammedPreview(ctx context.Context, in simulation.ProgrammedPreviewInput, colChecker simulation.ColumnConstraintChecker) (simulation.ProgrammedPreviewResult, error)
+	MassTransferPreview(ctx context.Context, in simulation.MassTransferPreviewInput) (simulation.MassTransferPreviewResult, error)
+	KovatsInvert(ctx context.Context, in simulation.KovatsInvertInput) (simulation.KovatsInvertResult, error)
 	Run(ctx context.Context, req simulation.RunRequest) (database.SimulationRun, simulation.SimulationResult, error)
 	GetRun(ctx context.Context, id string) (database.SimulationRun, error)
 }
@@ -46,11 +52,27 @@ type ColumnService interface {
 	FilterColumns(ctx context.Context, req columnlib.FilterRequest) (columnlib.FilterResult, error)
 }
 
+// CompareService abstracts candidate column simulation comparison (pure computation, no persistence).
+type CompareService interface {
+	Compare(ctx context.Context, req compare.CompareRequest) (compare.CompareResult, error)
+}
+
+// ChromatogramDataService abstracts CSV import, sample retrieval, and peak analysis.
+type ChromatogramDataService interface {
+	ImportCSV(ctx context.Context, filename string, data []byte) (chromatogram.ChromatogramMeta, error)
+	GetChromatogram(ctx context.Context, id string) (chromatogram.ChromatogramDetail, error)
+	ListChromatograms(ctx context.Context, limit, offset int) ([]chromatogram.ChromatogramMeta, error)
+	AnalyzePeaks(ctx context.Context, id string) (chromatogram.PeakAnalysisResult, error)
+	GetPeaks(ctx context.Context, id string) (chromatogram.PeakAnalysisResult, error)
+}
+
 // ServerOptions configures optional router dependencies.
 type ServerOptions struct {
 	Experiments   ExperimentService
 	Simulation    SimulationService
 	Columns       ColumnService
+	Compare       CompareService
+	Chromatograms ChromatogramDataService
 	FrontendDir   string
 	ShutdownToken string
 	OnShutdown    func()
@@ -226,6 +248,81 @@ func NewRouter(appVersion string, engine EngineProvider, opts ...ServerOptions) 
 		writeOK(w, reqID, res)
 	})
 
+	mux.HandleFunc("/api/v1/simulation/programmed-preview", func(w http.ResponseWriter, r *http.Request) {
+		reqID := requestIDFrom(r)
+		if r.Method != http.MethodPost {
+			writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only POST is supported")
+			return
+		}
+		if opt.Simulation == nil {
+			writeError(w, reqID, http.StatusServiceUnavailable, "SIMULATION_UNAVAILABLE", "simulation service is not configured")
+			return
+		}
+		var in simulation.ProgrammedPreviewInput
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+		if err := dec.Decode(&in); err != nil {
+			writeError(w, reqID, http.StatusBadRequest, "INVALID_JSON", "request body must be valid JSON")
+			return
+		}
+		res, err := opt.Simulation.ProgrammedPreview(r.Context(), in, opt.Columns)
+		if err != nil {
+			code, status := mapSimulationError(err)
+			writeError(w, reqID, status, code, err.Error())
+			return
+		}
+		writeOK(w, reqID, res)
+	})
+
+	mux.HandleFunc("/api/v1/simulation/mass-transfer-preview", func(w http.ResponseWriter, r *http.Request) {
+		reqID := requestIDFrom(r)
+		if r.Method != http.MethodPost {
+			writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only POST is supported")
+			return
+		}
+		if opt.Simulation == nil {
+			writeError(w, reqID, http.StatusServiceUnavailable, "SIMULATION_UNAVAILABLE", "simulation service is not configured")
+			return
+		}
+		var in simulation.MassTransferPreviewInput
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+		if err := dec.Decode(&in); err != nil {
+			writeError(w, reqID, http.StatusBadRequest, "INVALID_JSON", "request body must be valid JSON")
+			return
+		}
+		res, err := opt.Simulation.MassTransferPreview(r.Context(), in)
+		if err != nil {
+			code, status := mapSimulationError(err)
+			writeError(w, reqID, status, code, err.Error())
+			return
+		}
+		writeOK(w, reqID, res)
+	})
+
+	mux.HandleFunc("/api/v1/simulation/kovats-invert", func(w http.ResponseWriter, r *http.Request) {
+		reqID := requestIDFrom(r)
+		if r.Method != http.MethodPost {
+			writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only POST is supported")
+			return
+		}
+		if opt.Simulation == nil {
+			writeError(w, reqID, http.StatusServiceUnavailable, "SIMULATION_UNAVAILABLE", "simulation service is not configured")
+			return
+		}
+		var in simulation.KovatsInvertInput
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err := dec.Decode(&in); err != nil {
+			writeError(w, reqID, http.StatusBadRequest, "INVALID_JSON", "request body must be valid JSON")
+			return
+		}
+		res, err := opt.Simulation.KovatsInvert(r.Context(), in)
+		if err != nil {
+			code, status := mapSimulationError(err)
+			writeError(w, reqID, status, code, err.Error())
+			return
+		}
+		writeOK(w, reqID, res)
+	})
+
 	mux.HandleFunc("/api/v1/simulation/run", func(w http.ResponseWriter, r *http.Request) {
 		reqID := requestIDFrom(r)
 		if r.Method != http.MethodPost {
@@ -331,6 +428,170 @@ func NewRouter(appVersion string, engine EngineProvider, opts ...ServerOptions) 
 		writeOK(w, reqID, res)
 	})
 
+	mux.HandleFunc("/api/v1/columns/compare", func(w http.ResponseWriter, r *http.Request) {
+		reqID := requestIDFrom(r)
+		if r.Method != http.MethodPost {
+			writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only POST is supported")
+			return
+		}
+		if opt.Compare == nil {
+			writeError(w, reqID, http.StatusServiceUnavailable, "COMPARE_UNAVAILABLE", "column comparison service is not configured")
+			return
+		}
+		var req compare.CompareRequest
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+		if err := dec.Decode(&req); err != nil {
+			writeError(w, reqID, http.StatusBadRequest, "INVALID_JSON", "request body must be valid JSON")
+			return
+		}
+		res, err := opt.Compare.Compare(r.Context(), req)
+		if err != nil {
+			if errors.Is(err, compare.ErrInvalidInput) {
+				writeError(w, reqID, http.StatusBadRequest, "INVALID_INPUT", err.Error())
+				return
+			}
+			code, status := mapSimulationError(err)
+			writeError(w, reqID, status, code, err.Error())
+			return
+		}
+		writeOK(w, reqID, res)
+	})
+
+	// P5.1: CSV import endpoint (multipart/form-data field "file")
+	mux.HandleFunc("/api/v1/data/import-csv", func(w http.ResponseWriter, r *http.Request) {
+		reqID := requestIDFrom(r)
+		if r.Method != http.MethodPost {
+			writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only POST is supported")
+			return
+		}
+		if opt.Chromatograms == nil {
+			writeError(w, reqID, http.StatusServiceUnavailable, "DATA_UNAVAILABLE", "chromatogram data service is not configured")
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, chromatogram.MaxCSVFileBytes+1<<20)
+		if err := r.ParseMultipartForm(chromatogram.MaxCSVFileBytes); err != nil {
+			writeError(w, reqID, http.StatusBadRequest, "INVALID_INPUT", "上传文件大小超出上限（10 MB）或表单格式无效：超限文件会导致内存与写入开销过大；正确范围：<= 10 MB 的 multipart/form-data（字段名 file）")
+			return
+		}
+		file, hdr, err := r.FormFile("file")
+		if err != nil {
+			writeError(w, reqID, http.StatusBadRequest, "INVALID_INPUT", "缺少上传文件字段 file：规范 CSV 导入需通过 multipart 表单字段 file 上传文件；正确范围：包含 file 字段的有效 multipart 上传请求")
+			return
+		}
+		defer file.Close()
+
+		rawBytes, err := io.ReadAll(io.LimitReader(file, chromatogram.MaxCSVFileBytes+1))
+		if err != nil {
+			writeError(w, reqID, http.StatusBadRequest, "INVALID_INPUT", "读取上传文件内容失败：流读取中断会导致数据不完整；正确范围：<= 10 MB 的合法 CSV 文件")
+			return
+		}
+
+		meta, err := opt.Chromatograms.ImportCSV(r.Context(), hdr.Filename, rawBytes)
+		if err != nil {
+			if errors.Is(err, chromatogram.ErrInvalidInput) {
+				writeError(w, reqID, http.StatusBadRequest, "INVALID_INPUT", err.Error())
+				return
+			}
+			writeError(w, reqID, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, apiResponse{
+			RequestID: reqID,
+			OK:        true,
+			Data:      meta,
+		})
+	})
+
+	// P5.1: Chromatogram list endpoint
+	mux.HandleFunc("/api/v1/data/chromatograms", func(w http.ResponseWriter, r *http.Request) {
+		reqID := requestIDFrom(r)
+		if r.Method != http.MethodGet {
+			writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only GET is supported")
+			return
+		}
+		if opt.Chromatograms == nil {
+			writeError(w, reqID, http.StatusServiceUnavailable, "DATA_UNAVAILABLE", "chromatogram data service is not configured")
+			return
+		}
+		limit := parseIntQuery(r, "limit", 50)
+		offset := parseIntQuery(r, "offset", 0)
+		items, err := opt.Chromatograms.ListChromatograms(r.Context(), limit, offset)
+		if err != nil {
+			writeError(w, reqID, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
+		}
+		writeOK(w, reqID, map[string]any{
+			"items":  items,
+			"count":  len(items),
+			"limit":  limit,
+			"offset": offset,
+		})
+	})
+
+	// P5.1: Chromatogram detail & peak analysis routes
+	mux.HandleFunc("/api/v1/data/chromatograms/", func(w http.ResponseWriter, r *http.Request) {
+		reqID := requestIDFrom(r)
+		if opt.Chromatograms == nil {
+			writeError(w, reqID, http.StatusServiceUnavailable, "DATA_UNAVAILABLE", "chromatogram data service is not configured")
+			return
+		}
+
+		rest := strings.TrimPrefix(r.URL.Path, "/api/v1/data/chromatograms/")
+		if rest == "" {
+			writeError(w, reqID, http.StatusNotFound, "NOT_FOUND", "route not found")
+			return
+		}
+
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) == 1 {
+			if r.Method != http.MethodGet {
+				writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only GET is supported")
+				return
+			}
+			detail, err := opt.Chromatograms.GetChromatogram(r.Context(), parts[0])
+			if err != nil {
+				code, status := mapChromatogramError(err)
+				writeError(w, reqID, status, code, err.Error())
+				return
+			}
+			writeOK(w, reqID, detail)
+			return
+		}
+
+		if len(parts) == 2 && parts[1] == "analyze" {
+			if r.Method != http.MethodPost {
+				writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only POST is supported")
+				return
+			}
+			res, err := opt.Chromatograms.AnalyzePeaks(r.Context(), parts[0])
+			if err != nil {
+				code, status := mapChromatogramError(err)
+				writeError(w, reqID, status, code, err.Error())
+				return
+			}
+			writeOK(w, reqID, res)
+			return
+		}
+
+		if len(parts) == 2 && parts[1] == "peaks" {
+			if r.Method != http.MethodGet {
+				writeError(w, reqID, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "only GET is supported")
+				return
+			}
+			res, err := opt.Chromatograms.GetPeaks(r.Context(), parts[0])
+			if err != nil {
+				code, status := mapChromatogramError(err)
+				writeError(w, reqID, status, code, err.Error())
+				return
+			}
+			writeOK(w, reqID, res)
+			return
+		}
+
+		writeError(w, reqID, http.StatusNotFound, "NOT_FOUND", "route not found")
+	})
+
 	mux.HandleFunc("/api/v1/internal/shutdown", func(w http.ResponseWriter, r *http.Request) {
 		reqID := requestIDFrom(r)
 		if r.Method != http.MethodPost {
@@ -355,8 +616,6 @@ func NewRouter(appVersion string, engine EngineProvider, opts ...ServerOptions) 
 		fileServer = http.FileServer(http.Dir(opt.FrontendDir))
 	}
 
-	// Catch-all: unknown /api/* routes always return unified JSON 404;
-	// non-/api/* routes serve offline frontend dist when configured.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		reqID := requestIDFrom(r)
 		if strings.HasPrefix(r.URL.Path, "/api/") || fileServer == nil {
@@ -385,6 +644,19 @@ func NewRouter(appVersion string, engine EngineProvider, opts ...ServerOptions) 
 		w.Header().Set("X-Request-Id", reqID)
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func mapChromatogramError(err error) (string, int) {
+	if errors.Is(err, chromatogram.ErrInvalidInput) {
+		return "INVALID_INPUT", http.StatusBadRequest
+	}
+	if errors.Is(err, chromatogram.ErrNotFound) {
+		return "CHROMATOGRAM_NOT_FOUND", http.StatusNotFound
+	}
+	if errors.Is(err, chromatogram.ErrPeakNotAnalyzed) {
+		return "PEAKS_NOT_ANALYZED", http.StatusNotFound
+	}
+	return "INTERNAL_ERROR", http.StatusInternalServerError
 }
 
 func parseIntQuery(r *http.Request, key string, fallback int) int {
@@ -424,7 +696,7 @@ func mapEngineError(err error) (string, int) {
 			return engErr.Code, http.StatusNotImplemented
 		case engineclient.ErrCodeNotLoaded, engineclient.ErrCodeLoadFailed, engineclient.ErrCodeSymbolMissing:
 			return engErr.Code, http.StatusServiceUnavailable
-		case engineclient.ErrCodeInvalidInput, engineclient.ErrCodeOutOfRange, engineclient.ErrCodeCoarseSample:
+		case engineclient.ErrCodeInvalidInput, engineclient.ErrCodeOutOfRange, engineclient.ErrCodeCoarseSample, engineclient.ErrCodeMissingDs:
 			return engErr.Code, http.StatusBadRequest
 		default:
 			return engErr.Code, http.StatusInternalServerError

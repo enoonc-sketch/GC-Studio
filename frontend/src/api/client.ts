@@ -1,5 +1,8 @@
 import type {
   ApiResponse,
+  ColumnRecord,
+  CompareRequest,
+  CompareResult,
   EngineStatus,
   Experiment,
   SimulationInput,
@@ -90,4 +93,15 @@ export async function runSimulation(
 
 export async function getSimulationRun(id: string): Promise<SimulationRunRecord> {
   return requestJson(`/api/v1/simulation/${encodeURIComponent(id)}`);
+}
+
+export async function listColumns(): Promise<{ items: ColumnRecord[]; count: number }> {
+  return requestJson('/api/v1/columns');
+}
+
+export async function compareColumns(req: CompareRequest): Promise<CompareResult> {
+  return requestJson('/api/v1/columns/compare', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
 }

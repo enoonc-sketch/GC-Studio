@@ -46,15 +46,20 @@ func (cfg M2TcdConfig) Validate() error {
 	}
 	for _, v := range vals {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return newError(ErrCodeInvalidInput, "all TCD config parameters must be finite numbers", nil)
+			return newError(ErrCodeInvalidInput, "TCD 检测器配置包含 NaN/Inf：非有限参数会导致响应曲线计算失效；正确范围：所有参数均须为有限实数", nil)
 		}
 	}
-	if cfg.CarrierThermalCondWMK <= 0 ||
-		cfg.ComponentThermalCondWMK <= 0 ||
-		cfg.TcdSensitivityPerWMK <= 0 ||
-		cfg.TimeConstantTauS < 0 ||
-		cfg.SaturationLimitMolMol <= 0 {
-		return newError(ErrCodeOutOfRange, "TCD config parameters violate physical domain bounds", nil)
+	if cfg.CarrierThermalCondWMK <= 0 || cfg.ComponentThermalCondWMK <= 0 {
+		return newError(ErrCodeOutOfRange, "TCD 热导率参数必须为正：热导率是物质传热属性，零或负值没有物理意义；正确范围：> 0 W/(m·K)", nil)
+	}
+	if cfg.TcdSensitivityPerWMK <= 0 {
+		return newError(ErrCodeOutOfRange, "TCD 灵敏度 tcd_sensitivity_per_w_m_k 必须为正：零或负灵敏度会导致信号消失或极性反转；正确范围：> 0 (m·K)/W", nil)
+	}
+	if cfg.TimeConstantTauS < 0 {
+		return newError(ErrCodeOutOfRange, "TCD 时间常数 time_constant_tau_s 不能为负：负时间常数会导致一阶滞后指数项 exp(-dt/tau) 发散失稳；正确范围：>= 0 s", nil)
+	}
+	if cfg.SaturationLimitMolMol <= 0 {
+		return newError(ErrCodeOutOfRange, "TCD 饱和上限 saturation_limit_mol_mol 必须为正：零或负上限会导致信号被错误钳制；正确范围：> 0 mol/mol", nil)
 	}
 	return nil
 }
@@ -72,15 +77,23 @@ func (cfg M2FidConfig) Validate() error {
 	}
 	for _, v := range vals {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return newError(ErrCodeInvalidInput, "all FID config parameters must be finite numbers", nil)
+			return newError(ErrCodeInvalidInput, "FID 检测器配置包含 NaN/Inf：非有限参数会导致质量流响应计算失效；正确范围：所有参数均须为有限实数", nil)
 		}
 	}
-	if cfg.CarrierMassFlowKgS <= 0 ||
-		cfg.EffectiveCarbonNumber <= 0 ||
-		cfg.FidCarbonFactorPerECN <= 0 ||
-		cfg.TimeConstantTauS < 0 ||
-		cfg.SaturationLimitKgS <= 0 {
-		return newError(ErrCodeOutOfRange, "FID config parameters violate physical domain bounds", nil)
+	if cfg.CarrierMassFlowKgS <= 0 {
+		return newError(ErrCodeOutOfRange, "FID 载气质量流 carrier_mass_flow_kg_s 必须为正：FID 为质量流量型检测器，零或负质量流无法产生正向碳质量流响应；正确范围：> 0 kg/s", nil)
+	}
+	if cfg.EffectiveCarbonNumber <= 0 {
+		return newError(ErrCodeOutOfRange, "FID 有效碳数 effective_carbon_number 必须为正：零或负有效碳数无法计算碳离子化响应；正确范围：> 0", nil)
+	}
+	if cfg.FidCarbonFactorPerECN <= 0 {
+		return newError(ErrCodeOutOfRange, "FID 碳响应系数 fid_carbon_factor_per_ecn 必须为正：零或负系数没有物理意义；正确范围：> 0", nil)
+	}
+	if cfg.TimeConstantTauS < 0 {
+		return newError(ErrCodeOutOfRange, "FID 时间常数 time_constant_tau_s 不能为负：负时间常数会导致一阶滞后指数项 exp(-dt/tau) 发散失稳；正确范围：>= 0 s", nil)
+	}
+	if cfg.SaturationLimitKgS <= 0 {
+		return newError(ErrCodeOutOfRange, "FID 饱和上限 saturation_limit_kg_s 必须为正：零或负上限会导致信号被错误钳制；正确范围：> 0 kg/s", nil)
 	}
 	return nil
 }
@@ -91,7 +104,7 @@ func (c *Client) ApplyM2TCD(cfg M2TcdConfig, timeS, moleFractionMolMol, outRespo
 		return M2DetectorStats{}, err
 	}
 	if len(timeS) < 2 || len(moleFractionMolMol) != len(timeS) || len(outResponseMolMol) != len(timeS) {
-		return M2DetectorStats{}, newError(ErrCodeOutOfRange, "time_s, input, and output slices must have matching length >= 2", nil)
+		return M2DetectorStats{}, newError(ErrCodeOutOfRange, "TCD 输入输出数组长度无效：时间轴、摩尔分数与输出缓冲必须等长且至少 2 个点才能计算一阶滞后；正确范围：长度一致且 >= 2", nil)
 	}
 
 	c.mu.RLock()
@@ -116,7 +129,7 @@ func (c *Client) ApplyM2FID(cfg M2FidConfig, timeS, massFractionKgKg, outRespons
 		return M2DetectorStats{}, err
 	}
 	if len(timeS) < 2 || len(massFractionKgKg) != len(timeS) || len(outResponseKgS) != len(timeS) {
-		return M2DetectorStats{}, newError(ErrCodeOutOfRange, "time_s, input, and output slices must have matching length >= 2", nil)
+		return M2DetectorStats{}, newError(ErrCodeOutOfRange, "FID 输入输出数组长度无效：时间轴、质量分数与输出缓冲必须等长且至少 2 个点才能计算一阶滞后；正确范围：长度一致且 >= 2", nil)
 	}
 
 	c.mu.RLock()
