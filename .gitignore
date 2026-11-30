@@ -1,0 +1,40 @@
+# Local build output
+build/
+dist/
+out/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# Backend (Go)
+backend/bin/
+*.exe
+*.test
+*.out
+
+# Engine (C++ / CMake)
+engine/build/
+*.dll
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.obj
+*.o
+*.so
+*.dylib
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+
+# IDE & OS
+.vscode/
+.idea/
+.vs/
+*.suo
+*.user
+.DS_Store
+Thumbs.db
