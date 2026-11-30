@@ -6,6 +6,7 @@ import type { RunEntry } from '../types/gc';
 const props = defineProps<{
   primary: RunEntry | null;
   secondary: RunEntry | null;
+  livePreviewActive?: boolean;
 }>();
 
 const chartEl = ref<HTMLDivElement | null>(null);
@@ -107,8 +108,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="chart-wrapper">
+    <div v-if="livePreviewActive" class="live-badge">实时预览计算中...</div>
     <div v-if="!primary && !secondary" class="chart-empty">
-      尚未运行仿真。点击左侧“预览计算”或“运行并保存”生成色谱曲线（本地 ECharts 渲染，无外网依赖）。
+      尚未运行仿真。拖动左侧滑杆或点击“预览计算”即可生成色谱曲线（本地 ECharts 渲染，无外网依赖）。
     </div>
     <div ref="chartEl" class="chart-canvas" />
   </div>
@@ -120,12 +122,26 @@ onBeforeUnmount(() => {
   border: 1px solid #d1d5db;
   border-radius: 6px;
   background: #ffffff;
-  height: 380px;
+  height: 360px;
 }
 
 .chart-canvas {
   width: 100%;
   height: 100%;
+}
+
+.live-badge {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 2;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #93c5fd;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .chart-empty {

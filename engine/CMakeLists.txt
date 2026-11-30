@@ -9,8 +9,12 @@ add_library(gc_engine SHARED
     src/api/version.cpp
     src/api/array.cpp
     src/models/m0.cpp
+    src/models/m3.cpp
     src/peaks/m1.cpp
+    src/peaks/m4.cpp
     src/detectors/m2.cpp
+    src/p4.cpp
+    src/tp.cpp
 )
 
 target_include_directories(gc_engine
@@ -49,3 +53,18 @@ add_executable(gc_engine_m2_test
     tests/unit/m2_test.cpp
 )
 target_link_libraries(gc_engine_m2_test PRIVATE gc_engine)
+
+add_executable(gc_engine_p4_test
+    tests/unit/p4_test.cpp
+)
+target_link_libraries(gc_engine_p4_test PRIVATE gc_engine)
+
+add_executable(gc_engine_tp_test
+    tests/unit/tp_test.cpp
+)
+target_link_libraries(gc_engine_tp_test PRIVATE gc_engine)
+
+add_executable(gc_engine_m3_m4_test
+    tests/unit/m3_m4_test.cpp
+)
+target_link_libraries(gc_engine_m3_m4_test PRIVATE gc_engine)

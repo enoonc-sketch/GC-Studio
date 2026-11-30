@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/chromatogram"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/columnlib"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/compare"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/database"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/engineclient"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/experiment"
@@ -88,6 +92,45 @@ func (f *fakeSimService) Preview(_ context.Context, in simulation.SimulationInpu
 	}, nil
 }
 
+func (f *fakeSimService) ProgrammedPreview(_ context.Context, in simulation.ProgrammedPreviewInput, _ simulation.ColumnConstraintChecker) (simulation.ProgrammedPreviewResult, error) {
+	if err := in.Validate(); err != nil {
+		return simulation.ProgrammedPreviewResult{}, err
+	}
+	return simulation.ProgrammedPreviewResult{
+		ModelID:               simulation.ModelIDPipeline + "+TP",
+		ModelVersion:          simulation.ModelVersionPipeline,
+		EngineVersion:         "0.1.0",
+		DetectorType:          in.Detector.Type,
+		ResponseUnit:          "mol/mol",
+		TotalProgramDurationS: 120.0,
+		MaxProgramTempK:       380.0,
+		TimeS:                 []float64{0, 1},
+		Response:              []float64{0, 0.2},
+		ResultChecksum:        "tp-checksum",
+	}, nil
+}
+
+func (f *fakeSimService) MassTransferPreview(_ context.Context, in simulation.MassTransferPreviewInput) (simulation.MassTransferPreviewResult, error) {
+	if err := in.Validate(); err != nil {
+		return simulation.MassTransferPreviewResult{}, err
+	}
+	return simulation.MassTransferPreviewResult{
+		ModelID:        "M3-M4-M2",
+		ModelVersion:   simulation.ModelVersionPipeline,
+		EngineVersion:  "0.1.0",
+		DetectorType:   in.Detector.Type,
+		ResponseUnit:   "mol/mol",
+		TimeS:          []float64{0, 1},
+		Response:       []float64{0, 0.15},
+		ResultChecksum: "m3m4-checksum",
+	}, nil
+}
+
+func (f *fakeSimService) KovatsInvert(_ context.Context, in simulation.KovatsInvertInput) (simulation.KovatsInvertResult, error) {
+	realSvc := simulation.NewService(nil, nil, nil)
+	return realSvc.KovatsInvert(context.Background(), in)
+}
+
 func (f *fakeSimService) Run(_ context.Context, req simulation.RunRequest) (database.SimulationRun, simulation.SimulationResult, error) {
 	if req.ExperimentID == "" {
 		return database.SimulationRun{}, simulation.SimulationResult{}, simulation.ErrInvalidInput
@@ -119,6 +162,306 @@ type fakeColRepo struct {
 
 func (f *fakeColRepo) ListAll(_ context.Context) ([]columnlib.ColumnRecord, error) {
 	return f.cols, nil
+}
+
+type fakeCompareService struct{}
+
+func (f *fakeCompareService) Compare(_ context.Context, req compare.CompareRequest) (compare.CompareResult, error) {
+	if err := req.Validate(); err != nil {
+		return compare.CompareResult{}, err
+	}
+	return compare.CompareResult{
+		Count: len(req.ColumnIDs),
+		Items: []compare.ColumnComparisonItem{
+			{
+				ColumnID:      req.ColumnIDs[0],
+				Applicability: compare.ApplicabilityApplicable,
+			},
+		},
+	}, nil
+}
+
+type memChromRepo struct {
+	metas   map[string]chromatogram.ChromatogramMeta
+	samples map[string][]chromatogram.SamplePoint
+	peaks   map[string][]chromatogram.PeakRecord
+	comps   map[string]chromatogram.PeakComparisonResult
+}
+
+func newMemChromRepo() *memChromRepo {
+	return &memChromRepo{
+		metas:   make(map[string]chromatogram.ChromatogramMeta),
+		samples: make(map[string][]chromatogram.SamplePoint),
+		peaks:   make(map[string][]chromatogram.PeakRecord),
+		comps:   make(map[string]chromatogram.PeakComparisonResult),
+	}
+}
+
+func (m *memChromRepo) InsertChromatogramWithSamples(_ context.Context, meta chromatogram.ChromatogramMeta, pts []chromatogram.SamplePoint) error {
+	m.metas[meta.ID] = meta
+	m.samples[meta.ID] = pts
+	return nil
+}
+
+func (m *memChromRepo) GetMetaByID(_ context.Context, id string) (chromatogram.ChromatogramMeta, error) {
+	meta, ok := m.metas[id]
+	if !ok {
+		return chromatogram.ChromatogramMeta{}, chromatogram.ErrNotFound
+	}
+	return meta, nil
+}
+
+func (m *memChromRepo) GetDetailByID(_ context.Context, id string, maxRows int) (chromatogram.ChromatogramDetail, error) {
+	meta, ok := m.metas[id]
+	if !ok {
+		return chromatogram.ChromatogramDetail{}, chromatogram.ErrNotFound
+	}
+	pts := m.samples[id]
+	trunc := len(pts) > maxRows
+	outPts := pts
+	if trunc {
+		outPts = []chromatogram.SamplePoint{}
+	}
+	return chromatogram.ChromatogramDetail{
+		ChromatogramMeta: meta,
+		SamplesTruncated: trunc,
+		Samples:          outPts,
+	}, nil
+}
+
+func (m *memChromRepo) GetAllSamples(_ context.Context, id string) ([]chromatogram.SamplePoint, error) {
+	if _, ok := m.metas[id]; !ok {
+		return nil, chromatogram.ErrNotFound
+	}
+	return m.samples[id], nil
+}
+
+func (m *memChromRepo) ListMetas(_ context.Context, _, _ int) ([]chromatogram.ChromatogramMeta, error) {
+	out := make([]chromatogram.ChromatogramMeta, 0, len(m.metas))
+	for _, v := range m.metas {
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (m *memChromRepo) SavePeaks(_ context.Context, id string, analyzedAt string, peaks []chromatogram.PeakRecord) error {
+	m.peaks[id] = peaks
+	if meta, ok := m.metas[id]; ok {
+		ts := analyzedAt
+		if ts == "" {
+			ts = time.Now().UTC().Format(time.RFC3339)
+		}
+		meta.AnalyzedAt = &ts
+		m.metas[id] = meta
+	}
+	return nil
+}
+
+func (m *memChromRepo) GetPeaksByChromatogramID(_ context.Context, id string) ([]chromatogram.PeakRecord, error) {
+	return m.peaks[id], nil
+}
+
+func (m *memChromRepo) SaveComparison(_ context.Context, comp chromatogram.PeakComparisonResult) error {
+	m.comps[comp.ID] = comp
+	return nil
+}
+
+func (m *memChromRepo) GetComparisonByID(_ context.Context, comparisonID string) (chromatogram.PeakComparisonResult, error) {
+	c, ok := m.comps[comparisonID]
+	if !ok {
+		return chromatogram.PeakComparisonResult{}, chromatogram.ErrNotFound
+	}
+	return c, nil
+}
+
+func (m *memChromRepo) ListComparisonsByChromatogramID(_ context.Context, chromatogramID string) ([]chromatogram.PeakComparisonResult, error) {
+	var out []chromatogram.PeakComparisonResult
+	for _, c := range m.comps {
+		if c.ChromatogramID == chromatogramID {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func buildMultipartCSVReq(t *testing.T, filename, csvBody string) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatalf("CreateFormFile failed: %v", err)
+	}
+	if _, err := fw.Write([]byte(csvBody)); err != nil {
+		t.Fatalf("write csv failed: %v", err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatalf("close multipart writer failed: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/data/import-csv", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+func TestDataImportAnalyzeCompareAndReportEndpoints(t *testing.T) {
+	chromSvc := chromatogram.NewService(newMemChromRepo())
+	h := NewRouter("0.1.0", &fakeEngine{}, ServerOptions{
+		Chromatograms: chromSvc,
+	})
+
+	// 1. Invalid CSV -> 400
+	reqBad := buildMultipartCSVReq(t, "bad.csv", "a,b\n0,1\n1,2\n")
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for bad CSV header, got %d body=%s", recBad.Code, recBad.Body.String())
+	}
+
+	// 2. Method not allowed on import-csv -> 405
+	req405 := httptest.NewRequest(http.MethodGet, "/api/v1/data/import-csv", nil)
+	rec405 := httptest.NewRecorder()
+	h.ServeHTTP(rec405, req405)
+	if rec405.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for GET import-csv, got %d", rec405.Code)
+	}
+
+	// 3. Valid CSV import -> 201
+	csvData := "time_s,response\n0.0,0.0\n1.0,1.0\n2.0,5.0\n3.0,1.0\n4.0,0.0\n"
+	reqImp := buildMultipartCSVReq(t, "sample.csv", csvData)
+	recImp := httptest.NewRecorder()
+	h.ServeHTTP(recImp, reqImp)
+	if recImp.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for import-csv, got %d body=%s", recImp.Code, recImp.Body.String())
+	}
+
+	var impEnv struct {
+		OK   bool                          `json:"ok"`
+		Data chromatogram.ChromatogramMeta `json:"data"`
+	}
+	if err := json.Unmarshal(recImp.Body.Bytes(), &impEnv); err != nil || !impEnv.OK || impEnv.Data.ID == "" {
+		t.Fatalf("decode import response failed: %v %+v", err, impEnv)
+	}
+	chrID := impEnv.Data.ID
+
+	// 4. List chromatograms -> 200
+	reqList := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms", nil)
+	recList := httptest.NewRecorder()
+	h.ServeHTTP(recList, reqList)
+	if recList.Code != http.StatusOK {
+		t.Fatalf("expected 200 for list chromatograms, got %d", recList.Code)
+	}
+
+	// 5. Detail -> 200; unknown id -> 404
+	reqDet := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/"+chrID, nil)
+	recDet := httptest.NewRecorder()
+	h.ServeHTTP(recDet, reqDet)
+	if recDet.Code != http.StatusOK {
+		t.Fatalf("expected 200 for chromatogram detail, got %d", recDet.Code)
+	}
+
+	reqMiss := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/chr-unknown", nil)
+	recMiss := httptest.NewRecorder()
+	h.ServeHTTP(recMiss, reqMiss)
+	if recMiss.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown chromatogram, got %d", recMiss.Code)
+	}
+
+	// 6. Get peaks before analyze -> 404
+	reqPeaksBefore := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/"+chrID+"/peaks", nil)
+	recPeaksBefore := httptest.NewRecorder()
+	h.ServeHTTP(recPeaksBefore, reqPeaksBefore)
+	if recPeaksBefore.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 before analyze, got %d", recPeaksBefore.Code)
+	}
+
+	// Report before analyze -> 200 with "尚未执行峰分析"
+	reqRepRaw := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/"+chrID+"/report", nil)
+	recRepRaw := httptest.NewRecorder()
+	h.ServeHTTP(recRepRaw, reqRepRaw)
+	if recRepRaw.Code != http.StatusOK || !strings.Contains(recRepRaw.Body.String(), "尚未执行峰分析") {
+		t.Fatalf("unexpected report before analyze: status=%d body=%s", recRepRaw.Code, recRepRaw.Body.String())
+	}
+
+	// Compare before analyze -> 404
+	reqCmpBefore := httptest.NewRequest(http.MethodPost, "/api/v1/data/chromatograms/"+chrID+"/compare", bytes.NewReader([]byte(`{"simulated_peaks":[]}`)))
+	recCmpBefore := httptest.NewRecorder()
+	h.ServeHTTP(recCmpBefore, reqCmpBefore)
+	if recCmpBefore.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for compare before analyze, got %d", recCmpBefore.Code)
+	}
+
+	// 7. Analyze peaks -> 200, then GET peaks -> 200
+	reqAn := httptest.NewRequest(http.MethodPost, "/api/v1/data/chromatograms/"+chrID+"/analyze", nil)
+	recAn := httptest.NewRecorder()
+	h.ServeHTTP(recAn, reqAn)
+	if recAn.Code != http.StatusOK {
+		t.Fatalf("expected 200 for analyze, got %d", recAn.Code)
+	}
+
+	reqPeaksAfter := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/"+chrID+"/peaks", nil)
+	recPeaksAfter := httptest.NewRecorder()
+	h.ServeHTTP(recPeaksAfter, reqPeaksAfter)
+	if recPeaksAfter.Code != http.StatusOK {
+		t.Fatalf("expected 200 for get peaks after analyze, got %d", recPeaksAfter.Code)
+	}
+
+	// Compare peaks -> 201
+	cmpPayload := []byte(`{"tolerance_s":1.0,"simulated_peaks":[{"component":"Peak1","tr_s":2.0,"height":5.0,"area":10.0,"wh_s":1.5}]}`)
+	reqCmp := httptest.NewRequest(http.MethodPost, "/api/v1/data/chromatograms/"+chrID+"/compare", bytes.NewReader(cmpPayload))
+	recCmp := httptest.NewRecorder()
+	h.ServeHTTP(recCmp, reqCmp)
+	if recCmp.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for compare, got %d body=%s", recCmp.Code, recCmp.Body.String())
+	}
+
+	var cmpEnv struct {
+		OK   bool                              `json:"ok"`
+		Data chromatogram.PeakComparisonResult `json:"data"`
+	}
+	if err := json.Unmarshal(recCmp.Body.Bytes(), &cmpEnv); err != nil || !cmpEnv.OK || cmpEnv.Data.ID == "" {
+		t.Fatalf("decode compare response failed: %v %+v", err, cmpEnv)
+	}
+
+	// GET comparison by ID & list comparisons
+	reqGetCmp := httptest.NewRequest(http.MethodGet, "/api/v1/data/comparisons/"+cmpEnv.Data.ID, nil)
+	recGetCmp := httptest.NewRecorder()
+	h.ServeHTTP(recGetCmp, reqGetCmp)
+	if recGetCmp.Code != http.StatusOK {
+		t.Fatalf("expected 200 for get comparison, got %d", recGetCmp.Code)
+	}
+
+	reqListCmp := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/"+chrID+"/comparisons", nil)
+	recListCmp := httptest.NewRecorder()
+	h.ServeHTTP(recListCmp, reqListCmp)
+	if recListCmp.Code != http.StatusOK {
+		t.Fatalf("expected 200 for list comparisons, got %d", recListCmp.Code)
+	}
+
+	// GET report -> 200 with attachment header & Markdown content
+	reqRep := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/"+chrID+"/report", nil)
+	recRep := httptest.NewRecorder()
+	h.ServeHTTP(recRep, reqRep)
+	if recRep.Code != http.StatusOK {
+		t.Fatalf("expected 200 for report, got %d", recRep.Code)
+	}
+	if !strings.Contains(recRep.Header().Get("Content-Disposition"), chrID+"-report.md") {
+		t.Fatalf("unexpected Content-Disposition: %q", recRep.Header().Get("Content-Disposition"))
+	}
+
+	// Report on unknown ID -> 404; POST report -> 405
+	reqRep404 := httptest.NewRequest(http.MethodGet, "/api/v1/data/chromatograms/chr-missing/report", nil)
+	recRep404 := httptest.NewRecorder()
+	h.ServeHTTP(recRep404, reqRep404)
+	if recRep404.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing chromatogram report, got %d", recRep404.Code)
+	}
+
+	reqRep405 := httptest.NewRequest(http.MethodPost, "/api/v1/data/chromatograms/"+chrID+"/report", nil)
+	recRep405 := httptest.NewRecorder()
+	h.ServeHTTP(recRep405, reqRep405)
+	if recRep405.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for POST report, got %d", recRep405.Code)
+	}
 }
 
 func TestHealthEndpoint(t *testing.T) {
@@ -246,6 +589,7 @@ func TestExperimentsEndpoints(t *testing.T) {
 		t.Fatalf("unexpected create response: %+v", createEnvelope)
 	}
 
+	// GET by ID
 	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/experiments/"+createEnvelope.Data.ID, nil)
 	recGet := httptest.NewRecorder()
 	h.ServeHTTP(recGet, reqGet)
@@ -253,6 +597,7 @@ func TestExperimentsEndpoints(t *testing.T) {
 		t.Fatalf("expected 200 for GET by ID, got %d", recGet.Code)
 	}
 
+	// GET list
 	reqList := httptest.NewRequest(http.MethodGet, "/api/v1/experiments", nil)
 	recList := httptest.NewRecorder()
 	h.ServeHTTP(recList, reqList)
@@ -260,6 +605,7 @@ func TestExperimentsEndpoints(t *testing.T) {
 		t.Fatalf("expected 200 for GET list, got %d", recList.Code)
 	}
 
+	// GET missing ID -> 404 JSON
 	reqMissing := httptest.NewRequest(http.MethodGet, "/api/v1/experiments/exp-does-not-exist", nil)
 	recMissing := httptest.NewRecorder()
 	h.ServeHTTP(recMissing, reqMissing)
@@ -303,6 +649,76 @@ func TestSimulationEndpoints(t *testing.T) {
 	}
 }
 
+func TestProgrammedAndMassTransferEndpoints(t *testing.T) {
+	simSvc := &fakeSimService{runs: make(map[string]database.SimulationRun)}
+	h := NewRouter("0.1.0", &fakeEngine{}, ServerOptions{
+		Simulation: simSvc,
+	})
+
+	// Invalid programmed-preview -> 400
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/simulation/programmed-preview", bytes.NewReader([]byte(`{"temperature_program":{"initial_temp_k":350,"ramps":[{"ramp_rate_k_per_min":-1,"target_temp_k":370}]}}`)))
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for negative ramp rate, got %d body=%s", recBad.Code, recBad.Body.String())
+	}
+
+	// Valid programmed-preview -> 200
+	validPayload := []byte(`{
+		"column":{"column_length_m":30,"inner_diameter_m":0.00025,"linear_velocity_m_s":0.3,"van_deemter_b_m2_s":4.5e-5,"van_deemter_c_s":5.0e-4,"flow_mode":1},
+		"carrier":{"name":"He","molar_mass_kg_mol":0.0040026,"thermal_cond_w_m_k":0.15,"carrier_mass_flow_kg_s":1.924e-9,"temperature_mode":"isothermal","column_temperature_k":373.15},
+		"components":[{"name":"Methane","capacity_factor":0.5,"peak_area_mole_fraction_s":0.02,"molar_mass_kg_mol":0.01604,"thermal_cond_w_m_k":0.034,"effective_carbon_number":1,"van_t_hoff":{"has_params":true,"ref_temp_k":373.15,"ref_k_prime":0.5,"delta_h_j_per_mol":15000}}],
+		"sampling":{"start_time_s":0,"end_time_s":120,"sample_interval_s":0.05},
+		"detector":{"type":"TCD","tcd_sensitivity_per_w_m_k":2.0,"saturation_limit_mol_mol":1.0},
+		"temperature_program":{"initial_temp_k":353.15,"initial_hold_s":30,"ramps":[{"ramp_rate_k_per_min":10,"target_temp_k":393.15}],"final_hold_s":30}
+	}`)
+	reqOK := httptest.NewRequest(http.MethodPost, "/api/v1/simulation/programmed-preview", bytes.NewReader(validPayload))
+	recOK := httptest.NewRecorder()
+	h.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for programmed-preview, got %d body=%s", recOK.Code, recOK.Body.String())
+	}
+
+	// Missing Ds in mass-transfer-preview -> 400
+	reqMtBad := httptest.NewRequest(http.MethodPost, "/api/v1/simulation/mass-transfer-preview", bytes.NewReader([]byte(`{}`)))
+	recMtBad := httptest.NewRecorder()
+	h.ServeHTTP(recMtBad, reqMtBad)
+	if recMtBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid mass-transfer-preview, got %d", recMtBad.Code)
+	}
+
+	// Valid mass-transfer-preview -> 200
+	validMtPayload := []byte(`{
+		"column":{"column_geometry":"capillary","column_length_m":30,"inner_diameter_m":0.00025,"film_thickness_m":0.00000025,"linear_velocity_m_s":0.3,"flow_mode":1},
+		"carrier":{"name":"He","molar_mass_kg_mol":0.0040026,"thermal_cond_w_m_k":0.15,"carrier_mass_flow_kg_s":1.924e-9,"temperature_mode":"isothermal","column_temperature_k":373.15},
+		"components":[{"name":"Methane","capacity_factor":2.0,"peak_area_mole_fraction_s":0.02,"molar_mass_kg_mol":0.01604,"thermal_cond_w_m_k":0.034,"effective_carbon_number":1,"mobile_diffusivity_m2_s":3.5e-5,"stationary_diffusivity_m2_s":1.0e-10,"emg_tau_s":0.2}],
+		"sampling":{"start_time_s":0,"end_time_s":400,"sample_interval_s":0.05},
+		"detector":{"type":"TCD","tcd_sensitivity_per_w_m_k":2.0,"saturation_limit_mol_mol":1.0}
+	}`)
+	reqMtOK := httptest.NewRequest(http.MethodPost, "/api/v1/simulation/mass-transfer-preview", bytes.NewReader(validMtPayload))
+	recMtOK := httptest.NewRecorder()
+	h.ServeHTTP(recMtOK, reqMtOK)
+	if recMtOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for mass-transfer-preview, got %d body=%s", recMtOK.Code, recMtOK.Body.String())
+	}
+
+	// Kovats invert out-of-range -> 400
+	reqInvBad := httptest.NewRequest(http.MethodPost, "/api/v1/simulation/kovats-invert", bytes.NewReader([]byte(`{"mode":"programmed","target_index":1250,"alkane_ladder":[{"carbon_number":10,"tr_s":300},{"carbon_number":11,"tr_s":360}]}`)))
+	recInvBad := httptest.NewRecorder()
+	h.ServeHTTP(recInvBad, reqInvBad)
+	if recInvBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for out-of-range kovats-invert, got %d body=%s", recInvBad.Code, recInvBad.Body.String())
+	}
+
+	// Kovats invert valid -> 200
+	reqInvOK := httptest.NewRequest(http.MethodPost, "/api/v1/simulation/kovats-invert", bytes.NewReader([]byte(`{"mode":"programmed","target_index":1025,"alkane_ladder":[{"carbon_number":10,"tr_s":300},{"carbon_number":11,"tr_s":360}]}`)))
+	recInvOK := httptest.NewRecorder()
+	h.ServeHTTP(recInvOK, reqInvOK)
+	if recInvOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid kovats-invert, got %d body=%s", recInvOK.Code, recInvOK.Body.String())
+	}
+}
+
 func TestColumnsEndpoints(t *testing.T) {
 	maxT := 598.15
 	colSvc := columnlib.NewService(&fakeColRepo{
@@ -339,5 +755,25 @@ func TestColumnsEndpoints(t *testing.T) {
 	h.ServeHTTP(recBad, reqBad)
 	if recBad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for negative operating_temp_k, got %d", recBad.Code)
+	}
+}
+
+func TestColumnsCompareEndpoint(t *testing.T) {
+	h := NewRouter("0.1.0", &fakeEngine{}, ServerOptions{
+		Compare: &fakeCompareService{},
+	})
+
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/columns/compare", bytes.NewReader([]byte(`{"column_ids":[],"experiment_id":"exp-1","pressure":{"carrier_viscosity_pa_s":2.3e-5,"outlet_pressure_pa":101325}}`)))
+	recBad := httptest.NewRecorder()
+	h.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty column_ids, got %d body=%s", recBad.Code, recBad.Body.String())
+	}
+
+	reqOK := httptest.NewRequest(http.MethodPost, "/api/v1/columns/compare", bytes.NewReader([]byte(`{"column_ids":["col-01"],"experiment_id":"exp-1","pressure":{"carrier_viscosity_pa_s":2.3e-5,"outlet_pressure_pa":101325}}`)))
+	recOK := httptest.NewRecorder()
+	h.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid compare request, got %d body=%s", recOK.Code, recOK.Body.String())
 	}
 }

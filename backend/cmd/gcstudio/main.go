@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/api"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/chromatogram"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/columnlib"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/compare"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/config"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/database"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/engineclient"
@@ -120,6 +122,8 @@ func main() {
 	runRepo := database.NewSimulationRunRepo(db)
 	simSvc := simulation.NewService(ec, runRepo, expRepo)
 	colSvc := columnlib.NewService(database.NewColumnRepo(db))
+	cmpSvc := compare.NewService(ec, simSvc, colSvc, expRepo)
+	chromSvc := chromatogram.NewService(chromatogram.NewSQLiteRepository(db.SQLDB()))
 
 	shutdownCh := make(chan struct{}, 1)
 	triggerShutdown := func() {
@@ -133,6 +137,8 @@ func main() {
 		Experiments:   expSvc,
 		Simulation:    simSvc,
 		Columns:       colSvc,
+		Compare:       cmpSvc,
+		Chromatograms: chromSvc,
 		FrontendDir:   resolveFrontendDir(),
 		ShutdownToken: os.Getenv("GCSTUDIO_SHUTDOWN_TOKEN"),
 		OnShutdown:    triggerShutdown,
