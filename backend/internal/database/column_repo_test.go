@@ -28,8 +28,8 @@ func TestSeedColumnsAndHardConstraintFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListAll failed: %v", err)
 	}
-	if len(cols) != 30 {
-		t.Fatalf("expected exactly 30 seed columns, got %d", len(cols))
+	if len(cols) != 32 {
+		t.Fatalf("expected exactly 32 seed columns, got %d", len(cols))
 	}
 
 	var hasNullProgramTemp, hasNullMinTemp bool
@@ -48,7 +48,6 @@ func TestSeedColumnsAndHardConstraintFilter(t *testing.T) {
 		t.Fatalf("expected uncited specs to remain NULL rather than fabricated")
 	}
 
-	// Verify hard-constraint filtering blocks WAX/Al2O3 at 560 K and blocks Molesieve for FID.
 	svc := columnlib.NewService(repo)
 	temp := 560.0
 	res, err := svc.FilterColumns(ctx, columnlib.FilterRequest{
@@ -59,7 +58,7 @@ func TestSeedColumnsAndHardConstraintFilter(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FilterColumns failed: %v", err)
 	}
-	if res.TotalCount != 30 || res.EligibleCount == 0 || res.RejectedCount == 0 {
+	if res.TotalCount != 32 || res.EligibleCount == 0 || res.RejectedCount == 0 {
 		t.Fatalf("unexpected filter counts: total=%d eligible=%d rejected=%d", res.TotalCount, res.EligibleCount, res.RejectedCount)
 	}
 }
