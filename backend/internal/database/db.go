@@ -76,6 +76,14 @@ func Open(dbPath string) (*DB, error) {
 	return &DB{sqlDB: sqlDB, path: dbPath}, nil
 }
 
+// SQLDB returns the underlying *sql.DB connection pool.
+func (d *DB) SQLDB() *sql.DB {
+	if d == nil {
+		return nil
+	}
+	return d.sqlDB
+}
+
 // Close closes the underlying SQLite database.
 func (d *DB) Close() error {
 	if d == nil || d.sqlDB == nil {

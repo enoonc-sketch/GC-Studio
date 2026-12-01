@@ -18,21 +18,37 @@ const (
 	cErrZeroLength   = -4
 	cErrOutOfRange   = -5
 	cErrCoarseSample = -6
+	cErrMissingDs    = -7
 )
 
 type windowsLoader struct {
-	dll              *syscall.LazyDLL
-	procVersion      *syscall.LazyProc
-	procVersionCopy  *syscall.LazyProc
-	procAddPtr       *syscall.LazyProc
-	procProcessArray *syscall.LazyProc
-	procM0Column     *syscall.LazyProc
-	procM0Resolution *syscall.LazyProc
-	procM1ReqPoints  *syscall.LazyProc
-	procM1Generate   *syscall.LazyProc
-	procM1Integrate  *syscall.LazyProc
-	procM2TCD        *syscall.LazyProc
-	procM2FID        *syscall.LazyProc
+	dll                 *syscall.LazyDLL
+	procVersion         *syscall.LazyProc
+	procVersionCopy     *syscall.LazyProc
+	procAddPtr          *syscall.LazyProc
+	procProcessArray    *syscall.LazyProc
+	procM0Column        *syscall.LazyProc
+	procM0Resolution    *syscall.LazyProc
+	procM1ReqPoints     *syscall.LazyProc
+	procM1Generate      *syscall.LazyProc
+	procM1Integrate     *syscall.LazyProc
+	procM2TCD           *syscall.LazyProc
+	procM2FID           *syscall.LazyProc
+	procP4JamesMartin   *syscall.LazyProc
+	procP4PressureDrop  *syscall.LazyProc
+	procP4KovatsIndex   *syscall.LazyProc
+	procP4RetentionCorr *syscall.LazyProc
+	procP4KovatsInvert  *syscall.LazyProc
+	procP4LriInvert     *syscall.LazyProc
+	procTpTotalDur      *syscall.LazyProc
+	procTpEvalTemp      *syscall.LazyProc
+	procTpVanTHoff      *syscall.LazyProc
+	procTpSimPeak       *syscall.LazyProc
+	procM3Fuller        *syscall.LazyProc
+	procM3Plate         *syscall.LazyProc
+	procM3Curve         *syscall.LazyProc
+	procM4Analyze       *syscall.LazyProc
+	procM4Generate      *syscall.LazyProc
 }
 
 func newPlatformLoader() nativeLoader {
@@ -85,6 +101,51 @@ func (l *windowsLoader) Load(path string) error {
 		return err
 	}
 	if l.procM2FID, err = findProc("gc_m2_apply_fid"); err != nil {
+		return err
+	}
+	if l.procP4JamesMartin, err = findProc("gc_p4_james_martin"); err != nil {
+		return err
+	}
+	if l.procP4PressureDrop, err = findProc("gc_p4_pressure_drop"); err != nil {
+		return err
+	}
+	if l.procP4KovatsIndex, err = findProc("gc_p4_kovats_index"); err != nil {
+		return err
+	}
+	if l.procP4RetentionCorr, err = findProc("gc_p4_retention_corrected"); err != nil {
+		return err
+	}
+	if l.procP4KovatsInvert, err = findProc("gc_p4_kovats_invert"); err != nil {
+		return err
+	}
+	if l.procP4LriInvert, err = findProc("gc_p4_lri_invert"); err != nil {
+		return err
+	}
+	if l.procTpTotalDur, err = findProc("gc_tp_total_duration"); err != nil {
+		return err
+	}
+	if l.procTpEvalTemp, err = findProc("gc_tp_eval_temperature"); err != nil {
+		return err
+	}
+	if l.procTpVanTHoff, err = findProc("gc_tp_van_t_hoff"); err != nil {
+		return err
+	}
+	if l.procTpSimPeak, err = findProc("gc_tp_simulate_peak"); err != nil {
+		return err
+	}
+	if l.procM3Fuller, err = findProc("gc_m3_estimate_dm_fuller"); err != nil {
+		return err
+	}
+	if l.procM3Plate, err = findProc("gc_m3_compute_plate_height"); err != nil {
+		return err
+	}
+	if l.procM3Curve, err = findProc("gc_m3_compute_curve"); err != nil {
+		return err
+	}
+	if l.procM4Analyze, err = findProc("gc_m4_analyze_peak"); err != nil {
+		return err
+	}
+	if l.procM4Generate, err = findProc("gc_m4_generate_chromatogram"); err != nil {
 		return err
 	}
 
@@ -319,6 +380,324 @@ func (l *windowsLoader) ApplyM2FID(cfg M2FidConfig, timeS, massFractionKgKg, out
 	return stats, nil
 }
 
+func (l *windowsLoader) ComputeP4JamesMartin(in P4JamesMartinInput) (P4JamesMartinResult, error) {
+	if l.procP4JamesMartin == nil {
+		return P4JamesMartinResult{}, newError(ErrCodeNotLoaded, "gc_p4_james_martin proc is not initialized", nil)
+	}
+	var out P4JamesMartinResult
+	r1, _, _ := l.procP4JamesMartin.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return P4JamesMartinResult{}, mapReturnCode("gc_p4_james_martin", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) ComputeP4PressureDrop(in P4PressureDropInput) (P4PressureDropResult, error) {
+	if l.procP4PressureDrop == nil {
+		return P4PressureDropResult{}, newError(ErrCodeNotLoaded, "gc_p4_pressure_drop proc is not initialized", nil)
+	}
+	var out P4PressureDropResult
+	r1, _, _ := l.procP4PressureDrop.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return P4PressureDropResult{}, mapReturnCode("gc_p4_pressure_drop", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) ComputeP4KovatsIndex(in P4KovatsInput) (float64, error) {
+	if l.procP4KovatsIndex == nil {
+		return 0, newError(ErrCodeNotLoaded, "gc_p4_kovats_index proc is not initialized", nil)
+	}
+	var out float64
+	r1, _, _ := l.procP4KovatsIndex.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return 0, mapReturnCode("gc_p4_kovats_index", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) ComputeP4RetentionCorrected(in P4RetentionInput) (P4RetentionResult, error) {
+	if l.procP4RetentionCorr == nil {
+		return P4RetentionResult{}, newError(ErrCodeNotLoaded, "gc_p4_retention_corrected proc is not initialized", nil)
+	}
+	var out P4RetentionResult
+	r1, _, _ := l.procP4RetentionCorr.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return P4RetentionResult{}, mapReturnCode("gc_p4_retention_corrected", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) ComputeP4KovatsInvert(in P4KovatsInvertInput) (P4KovatsInvertResult, error) {
+	if l.procP4KovatsInvert == nil {
+		return P4KovatsInvertResult{}, newError(ErrCodeNotLoaded, "gc_p4_kovats_invert proc is not initialized", nil)
+	}
+	var out P4KovatsInvertResult
+	r1, _, _ := l.procP4KovatsInvert.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return P4KovatsInvertResult{}, mapReturnCode("gc_p4_kovats_invert", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) ComputeP4LriInvert(in P4LriInvertInput) (float64, error) {
+	if l.procP4LriInvert == nil {
+		return 0, newError(ErrCodeNotLoaded, "gc_p4_lri_invert proc is not initialized", nil)
+	}
+	var out float64
+	r1, _, _ := l.procP4LriInvert.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return 0, mapReturnCode("gc_p4_lri_invert", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) TpTotalDuration(prog TpProgram) (float64, error) {
+	if l.procTpTotalDur == nil {
+		return 0, newError(ErrCodeNotLoaded, "gc_tp_total_duration proc is not initialized", nil)
+	}
+	cProg := toCProgram(prog)
+	var out float64
+	r1, _, _ := l.procTpTotalDur.Call(
+		uintptr(unsafe.Pointer(&cProg)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&cProg)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return 0, mapReturnCode("gc_tp_total_duration", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) TpEvalTemperature(prog TpProgram, timeS float64) (float64, error) {
+	if l.procTpEvalTemp == nil {
+		return 0, newError(ErrCodeNotLoaded, "gc_tp_eval_temperature proc is not initialized", nil)
+	}
+	cProg := toCProgram(prog)
+	var out float64
+	r1, _, _ := l.procTpEvalTemp.Call(
+		uintptr(unsafe.Pointer(&cProg)),
+		uintptr(unsafe.Pointer(&timeS)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&cProg)
+	runtime.KeepAlive(&timeS)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return 0, mapReturnCode("gc_tp_eval_temperature", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) TpVanTHoff(vth TpVanTHoffParams, tempK float64) (float64, error) {
+	if l.procTpVanTHoff == nil {
+		return 0, newError(ErrCodeNotLoaded, "gc_tp_van_t_hoff proc is not initialized", nil)
+	}
+	var out float64
+	r1, _, _ := l.procTpVanTHoff.Call(
+		uintptr(unsafe.Pointer(&vth)),
+		uintptr(unsafe.Pointer(&tempK)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&vth)
+	runtime.KeepAlive(&tempK)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return 0, mapReturnCode("gc_tp_van_t_hoff", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) TpSimulatePeak(in TpSimulationInput) (TpSimulationResult, error) {
+	if l.procTpSimPeak == nil {
+		return TpSimulationResult{}, newError(ErrCodeNotLoaded, "gc_tp_simulate_peak proc is not initialized", nil)
+	}
+	cIn := cTpSimulationInput{
+		ColumnLengthM:       in.ColumnLengthM,
+		InnerDiameterM:      in.InnerDiameterM,
+		InletPressurePa:     in.InletPressurePa,
+		OutletPressurePa:    in.OutletPressurePa,
+		RefTempK:            in.RefTempK,
+		RefViscosityPaS:     in.RefViscosityPaS,
+		RefOutletVelocityMS: in.RefOutletVelocityMS,
+		RefGolayBM2S:        in.RefGolayBM2S,
+		RefGolayCS:          in.RefGolayCS,
+		IntegrationStepS:    in.IntegrationStepS,
+		VanTHoff:            in.VanTHoff,
+		Program:             toCProgram(in.Program),
+	}
+	var out TpSimulationResult
+	r1, _, _ := l.procTpSimPeak.Call(
+		uintptr(unsafe.Pointer(&cIn)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&cIn)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return TpSimulationResult{}, mapReturnCode("gc_tp_simulate_peak", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) EstimateDmFuller(in M3FullerInput) (float64, error) {
+	if l.procM3Fuller == nil {
+		return 0, newError(ErrCodeNotLoaded, "gc_m3_estimate_dm_fuller proc is not initialized", nil)
+	}
+	var out float64
+	r1, _, _ := l.procM3Fuller.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return 0, mapReturnCode("gc_m3_estimate_dm_fuller", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) ComputeM3PlateHeight(in M3PlateInput) (M3PlateResult, error) {
+	if l.procM3Plate == nil {
+		return M3PlateResult{}, newError(ErrCodeNotLoaded, "gc_m3_compute_plate_height proc is not initialized", nil)
+	}
+	var out M3PlateResult
+	r1, _, _ := l.procM3Plate.Call(
+		uintptr(unsafe.Pointer(&in)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&in)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return M3PlateResult{}, mapReturnCode("gc_m3_compute_plate_height", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) ComputeM3Curve(baseIn M3PlateInput, velocitiesMS []float64, outH []float64) error {
+	if l.procM3Curve == nil {
+		return newError(ErrCodeNotLoaded, "gc_m3_compute_curve proc is not initialized", nil)
+	}
+	r1, _, _ := l.procM3Curve.Call(
+		uintptr(unsafe.Pointer(&baseIn)),
+		uintptr(unsafe.Pointer(&velocitiesMS[0])),
+		uintptr(len(velocitiesMS)),
+		uintptr(unsafe.Pointer(&outH[0])),
+	)
+	runtime.KeepAlive(&baseIn)
+	runtime.KeepAlive(velocitiesMS)
+	runtime.KeepAlive(outH)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return mapReturnCode("gc_m3_compute_curve", rc)
+	}
+	return nil
+}
+
+func (l *windowsLoader) AnalyzeM4Peak(peak M4EmgPeakInput) (M4PeakAnalysis, error) {
+	if l.procM4Analyze == nil {
+		return M4PeakAnalysis{}, newError(ErrCodeNotLoaded, "gc_m4_analyze_peak proc is not initialized", nil)
+	}
+	var out M4PeakAnalysis
+	r1, _, _ := l.procM4Analyze.Call(
+		uintptr(unsafe.Pointer(&peak)),
+		uintptr(unsafe.Pointer(&out)),
+	)
+	runtime.KeepAlive(&peak)
+	runtime.KeepAlive(&out)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return M4PeakAnalysis{}, mapReturnCode("gc_m4_analyze_peak", rc)
+	}
+	return out, nil
+}
+
+func (l *windowsLoader) GenerateM4Chromatogram(cfg M1Config, peaks []M4EmgPeakInput, outTimeS, outSignal []float64, outAnalyses []M4PeakAnalysis) error {
+	if l.procM4Generate == nil {
+		return newError(ErrCodeNotLoaded, "gc_m4_generate_chromatogram proc is not initialized", nil)
+	}
+	var analPtr uintptr
+	if len(outAnalyses) > 0 {
+		analPtr = uintptr(unsafe.Pointer(&outAnalyses[0]))
+	}
+	r1, _, _ := l.procM4Generate.Call(
+		uintptr(unsafe.Pointer(&cfg)),
+		uintptr(unsafe.Pointer(&peaks[0])),
+		uintptr(len(peaks)),
+		uintptr(unsafe.Pointer(&outTimeS[0])),
+		uintptr(unsafe.Pointer(&outSignal[0])),
+		uintptr(len(outTimeS)),
+		analPtr,
+	)
+	runtime.KeepAlive(&cfg)
+	runtime.KeepAlive(peaks)
+	runtime.KeepAlive(outTimeS)
+	runtime.KeepAlive(outSignal)
+	runtime.KeepAlive(outAnalyses)
+
+	rc := int32(r1)
+	if rc != cOK {
+		return mapReturnCode("gc_m4_generate_chromatogram", rc)
+	}
+	return nil
+}
+
 func mapReturnCode(fn string, rc int32) *EngineError {
 	switch rc {
 	case cErrNullPtr:
@@ -330,7 +709,9 @@ func mapReturnCode(fn string, rc int32) *EngineError {
 	case cErrOutOfRange:
 		return newError(ErrCodeOutOfRange, fmt.Sprintf("%s rejected out-of-range parameter", fn), nil)
 	case cErrCoarseSample:
-		return newError(ErrCodeCoarseSample, fmt.Sprintf("%s rejected coarse sample_interval_s (dt > sigma/5)", fn), nil)
+		return newError(ErrCodeCoarseSample, fmt.Sprintf("%s rejected coarse sample_interval_s", fn), nil)
+	case cErrMissingDs:
+		return newError(ErrCodeMissingDs, fmt.Sprintf("%s rejected missing stationary-phase diffusivity Ds", fn), nil)
 	default:
 		return newError(ErrCodeCallFailed, fmt.Sprintf("%s returned error code %d", fn, rc), nil)
 	}

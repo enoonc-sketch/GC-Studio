@@ -1,0 +1,24 @@
+{
+  "model_type": "MLP_10_16_11",
+  "input_dim": 10,
+  "hidden_dim": 16,
+  "output_dim": 11,
+  "classes": [
+    "BASELINE_DRIFT",
+    "BASELINE_NOISE_HIGH",
+    "PEAK_TAILING",
+    "PEAK_FRONTING",
+    "PEAK_SPLIT",
+    "RETENTION_SHIFT",
+    "RESOLUTION_LOW",
+    "GHOST_PEAK",
+    "OVEN_UNSTABLE",
+    "PRESSURE_UNSTABLE",
+    "NO_FAULT"
+  ],
+  "train_size": 1936,
+  "holdout_size": 484,
+  "holdout_accuracy": 0.997934,
+  "seed": 42,
+  "generated_at": "2026-12-01T08:53:26Z"
+}
