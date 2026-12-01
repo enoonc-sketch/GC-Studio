@@ -41,6 +41,21 @@ type nativeLoader interface {
 	IntegrateTrapezoid(timeS, signal []float64) (float64, error)
 	ApplyM2TCD(cfg M2TcdConfig, timeS, moleFractionMolMol, outResponseMolMol []float64) (M2DetectorStats, error)
 	ApplyM2FID(cfg M2FidConfig, timeS, massFractionKgKg, outResponseKgS []float64) (M2DetectorStats, error)
+	ComputeP4JamesMartin(in P4JamesMartinInput) (P4JamesMartinResult, error)
+	ComputeP4PressureDrop(in P4PressureDropInput) (P4PressureDropResult, error)
+	ComputeP4KovatsIndex(in P4KovatsInput) (float64, error)
+	ComputeP4RetentionCorrected(in P4RetentionInput) (P4RetentionResult, error)
+	ComputeP4KovatsInvert(in P4KovatsInvertInput) (P4KovatsInvertResult, error)
+	ComputeP4LriInvert(in P4LriInvertInput) (float64, error)
+	TpTotalDuration(prog TpProgram) (float64, error)
+	TpEvalTemperature(prog TpProgram, timeS float64) (float64, error)
+	TpVanTHoff(vth TpVanTHoffParams, tempK float64) (float64, error)
+	TpSimulatePeak(in TpSimulationInput) (TpSimulationResult, error)
+	EstimateDmFuller(in M3FullerInput) (float64, error)
+	ComputeM3PlateHeight(in M3PlateInput) (M3PlateResult, error)
+	ComputeM3Curve(baseIn M3PlateInput, velocitiesMS []float64, outH []float64) error
+	AnalyzeM4Peak(peak M4EmgPeakInput) (M4PeakAnalysis, error)
+	GenerateM4Chromatogram(cfg M1Config, peaks []M4EmgPeakInput, outTimeS, outSignal []float64, outAnalyses []M4PeakAnalysis) error
 }
 
 // New creates an unloaded engine client targeting libraryPath.
@@ -82,7 +97,6 @@ func (c *Client) Load() error {
 	c.version = ver
 	c.lastErr = nil
 
-	// Run scalar addition probe (1.25 + 2.75 == 4.0) to verify C ABI round-trip.
 	sum, probeErr := c.loader.AddScalar(1.25, 2.75)
 	c.probeDone = true
 	if probeErr != nil || math.Abs(sum-4.0) > 1e-12 {

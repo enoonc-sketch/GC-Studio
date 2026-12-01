@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -79,11 +80,11 @@ func TestServiceValidationAndNotFound(t *testing.T) {
 	svc := NewService(newMemRepo())
 	ctx := context.Background()
 
-	if _, err := svc.Create(ctx, CreateInput{Name: "", ParamsSnapshot: json.RawMessage(`{}`)}); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("expected ErrInvalidInput for empty name, got %v", err)
+	if _, err := svc.Create(ctx, CreateInput{Name: "", ParamsSnapshot: json.RawMessage(`{}`)}); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "检索") {
+		t.Fatalf("expected ErrInvalidInput with reason for empty name, got %v", err)
 	}
-	if _, err := svc.Create(ctx, CreateInput{Name: "BadJSON", ParamsSnapshot: json.RawMessage(`[1,2,3]`)}); !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("expected ErrInvalidInput for non-object JSON, got %v", err)
+	if _, err := svc.Create(ctx, CreateInput{Name: "BadJSON", ParamsSnapshot: json.RawMessage(`[1,2,3]`)}); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "JSON 对象") {
+		t.Fatalf("expected ErrInvalidInput with reason for non-object JSON, got %v", err)
 	}
 	if _, err := svc.GetByID(ctx, "exp-missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)

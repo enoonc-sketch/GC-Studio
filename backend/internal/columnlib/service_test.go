@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -58,11 +59,6 @@ func TestFilterHardConstraints(t *testing.T) {
 	svc := NewService(repo)
 	ctx := context.Background()
 
-	// Require 550 K + H2 + FID:
-	// - DB-5 passes (550 <= 598.15, H2, FID)
-	// - DB-WAX blocked (EXCEEDS_MAX_TEMP)
-	// - Molesieve blocked (UNSUPPORTED_CARRIER_GAS + UNSUPPORTED_DETECTOR)
-	// - Unknown-Temp-Col blocked (MISSING_TEMP_SPEC + UNSUPPORTED_CARRIER_GAS)
 	res, err := svc.FilterColumns(ctx, FilterRequest{
 		OperatingTempK: f64ptr(550.0),
 		CarrierGas:     "H2",
@@ -78,9 +74,15 @@ func TestFilterHardConstraints(t *testing.T) {
 		t.Fatalf("expected 3 rejected, got %d", res.RejectedCount)
 	}
 
-	// Reject NaN temperature
+	// Reject NaN temperature with Chinese physical reason
 	_, err = svc.FilterColumns(ctx, FilterRequest{OperatingTempK: f64ptr(math.NaN())})
-	if !errors.Is(err, ErrInvalidFilter) {
-		t.Fatalf("expected ErrInvalidFilter for NaN temp, got %v", err)
+	if !errors.Is(err, ErrInvalidFilter) || !strings.Contains(err.Error(), "绝对零度") {
+		t.Fatalf("expected ErrInvalidFilter with reason for NaN temp, got %v", err)
+	}
+
+	// Reject unsupported detector with Chinese reason
+	_, err = svc.FilterColumns(ctx, FilterRequest{DetectorType: "MS"})
+	if !errors.Is(err, ErrInvalidFilter) || !strings.Contains(err.Error(), "V1.0") {
+		t.Fatalf("expected ErrInvalidFilter with reason for invalid detector, got %v", err)
 	}
 }
