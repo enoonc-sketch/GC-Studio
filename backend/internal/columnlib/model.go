@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var ErrInvalidFilter = errors.New("invalid column filter input")
+var ErrInvalidFilter = errors.New("柱库筛选参数无效")
 
 // ColumnRecord represents a joined view of gc_columns, gc_stationary_phases, and gc_column_specs.
 // Nullable spec fields use pointers so missing manufacturer values remain NULL rather than 0.
@@ -74,13 +74,13 @@ func (r FilterRequest) Validate() error {
 	if r.OperatingTempK != nil {
 		v := *r.OperatingTempK
 		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
-			return fmt.Errorf("%w: operating_temp_k must be a finite number > 0", ErrInvalidFilter)
+			return fmt.Errorf("%w: 运行柱温 operating_temp_k 必须为有限正数：开尔文零度是绝对零度，零或负温度在物理上不存在，无法与色谱柱耐温范围比对；正确范围：> 0 K 的有限正数", ErrInvalidFilter)
 		}
 	}
 	if r.DetectorType != "" {
 		det := strings.ToUpper(strings.TrimSpace(r.DetectorType))
 		if det != "TCD" && det != "FID" {
-			return fmt.Errorf("%w: detector_type must be TCD or FID", ErrInvalidFilter)
+			return fmt.Errorf("%w: 检测器类型 detector_type 无效：V1.0 仅支持浓度型 TCD 与质量型 FID 的硬约束筛选；正确范围：仅支持 TCD 或 FID", ErrInvalidFilter)
 		}
 	}
 	return nil

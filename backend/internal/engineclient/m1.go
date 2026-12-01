@@ -47,7 +47,7 @@ type M1ChromatogramResult struct {
 	Metrics []M1PeakMetrics `json:"metrics"`
 }
 
-// Validate checks finiteness, sampling bounds, and per-peak sampling resolution (dt <= sigma/5).
+// ValidateM1Inputs checks finiteness, sampling bounds, and per-peak sampling resolution (dt <= sigma/5).
 func ValidateM1Inputs(cfg M1Config, peaks []M1PeakInput) error {
 	cfgVals := []float64{
 		cfg.StartTimeS,
@@ -58,46 +58,54 @@ func ValidateM1Inputs(cfg M1Config, peaks []M1PeakInput) error {
 	}
 	for _, v := range cfgVals {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return newError(ErrCodeInvalidInput, "all M1 config parameters must be finite numbers", nil)
+			return newError(ErrCodeInvalidInput, "M1 采样配置包含 NaN/Inf：非有限数值无法构建时间轴与高斯峰；正确范围：所有配置项均须为有限实数", nil)
 		}
 	}
-	if cfg.SampleIntervalS <= 0 || cfg.EndTimeS <= cfg.StartTimeS || cfg.NoiseStddevSignal < 0 {
-		return newError(ErrCodeOutOfRange, "M1 config parameters violate physical domain bounds", nil)
+	if cfg.EndTimeS <= cfg.StartTimeS {
+		return newError(ErrCodeOutOfRange, "采样结束时间 end_time_s 必须大于开始时间 start_time_s：否则没有采样点可生成色谱曲线；正确范围：end_time_s > start_time_s", nil)
+	}
+	if cfg.SampleIntervalS <= 0 {
+		return newError(ErrCodeOutOfRange, "采样间隔 sample_interval_s 必须是正数：零或负步长会导致采样点数除零或时间轴倒流；正确范围：> 0 s", nil)
+	}
+	if cfg.NoiseStddevSignal < 0 {
+		return newError(ErrCodeOutOfRange, "噪声标准差 noise_stddev_signal 不能为负：标准差衡量噪声幅值，负值没有统计意义；正确范围：>= 0", nil)
 	}
 	if len(peaks) == 0 {
-		return newError(ErrCodeZeroLength, "at least one peak is required for M1 chromatogram generation", nil)
+		return newError(ErrCodeZeroLength, "峰列表不能为空：没有组分峰无法生成 M1 高斯色谱图；正确范围：至少包含 1 个峰", nil)
 	}
 
 	for i, p := range peaks {
 		pVals := []float64{p.RetentionTimeS, p.SigmaS, p.PeakAreaSignalS, p.PeakHeightSignal}
 		for _, v := range pVals {
 			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return newError(ErrCodeInvalidInput, fmt.Sprintf("peak[%d] contains non-finite value", i), nil)
+				return newError(ErrCodeInvalidInput, fmt.Sprintf("第 %d 个峰包含 NaN/Inf：非有限峰参数无法计算高斯分布；正确范围：所有峰参数均须为有限实数", i+1), nil)
 			}
 		}
-		if p.RetentionTimeS < 0 || p.SigmaS <= 0 {
-			return newError(ErrCodeOutOfRange, fmt.Sprintf("peak[%d] retention_time_s must be >= 0 and sigma_s > 0", i), nil)
+		if p.RetentionTimeS < 0 {
+			return newError(ErrCodeOutOfRange, fmt.Sprintf("第 %d 个峰保留时间 retention_time_s 不能为负：色谱峰不可能在进样之前出峰；正确范围：>= 0 s", i+1), nil)
 		}
-		// Enforce dt <= sigma / 5.0 (>= 20 sample points across baseline width wb = 4*sigma).
+		if p.SigmaS <= 0 {
+			return newError(ErrCodeOutOfRange, fmt.Sprintf("第 %d 个峰标准差 sigma_s 必须是正数：零或负峰宽会导致高斯函数分母 2σ² 除零或发散；正确范围：> 0 s", i+1), nil)
+		}
 		maxDt := (p.SigmaS / 5.0) * (1.0 + 1e-12)
 		if cfg.SampleIntervalS > maxDt {
 			return newError(
 				ErrCodeCoarseSample,
-				fmt.Sprintf("sample_interval_s (%g) is too coarse for peak[%d] sigma_s (%g); require dt <= sigma/5", cfg.SampleIntervalS, i, p.SigmaS),
+				fmt.Sprintf("采样间隔 sample_interval_s (%g s) 对第 %d 个峰（sigma=%g s）过粗：每个基线峰宽 wb=4σ 采样点数少于 20 个，会导致峰形失真且梯形积分面积误差超标；正确范围：dt <= %.6g s（即 <= σ/5）", cfg.SampleIntervalS, i+1, p.SigmaS, p.SigmaS/5.0),
 				nil,
 			)
 		}
 		switch p.SpecMode {
 		case PeakSpecArea:
 			if p.PeakAreaSignalS < 0 {
-				return newError(ErrCodeOutOfRange, fmt.Sprintf("peak[%d] peak_area_signal_s must be >= 0", i), nil)
+				return newError(ErrCodeOutOfRange, fmt.Sprintf("第 %d 个峰面积 peak_area_signal_s 不能为负：负面积没有物理意义；正确范围：>= 0", i+1), nil)
 			}
 		case PeakSpecHeight:
 			if p.PeakHeightSignal < 0 {
-				return newError(ErrCodeOutOfRange, fmt.Sprintf("peak[%d] peak_height_signal must be >= 0", i), nil)
+				return newError(ErrCodeOutOfRange, fmt.Sprintf("第 %d 个峰高 peak_height_signal 不能为负：负峰高没有物理意义；正确范围：>= 0", i+1), nil)
 			}
 		default:
-			return newError(ErrCodeOutOfRange, fmt.Sprintf("peak[%d] spec_mode must be area (1) or height (2)", i), nil)
+			return newError(ErrCodeOutOfRange, fmt.Sprintf("第 %d 个峰指定模式 spec_mode 无效：仅支持按峰面积或按峰高定义高斯峰；正确范围：1（峰面积）或 2（峰高）", i+1), nil)
 		}
 	}
 	return nil
@@ -140,7 +148,7 @@ func (c *Client) GenerateM1Chromatogram(cfg M1Config, peaks []M1PeakInput) (M1Ch
 // IntegrateTrapezoid computes the numerical trapezoidal integral of signal over timeS via the native engine.
 func (c *Client) IntegrateTrapezoid(timeS, signal []float64) (float64, error) {
 	if len(timeS) < 2 || len(signal) != len(timeS) {
-		return 0, newError(ErrCodeOutOfRange, "time_s and signal must have matching length >= 2", nil)
+		return 0, newError(ErrCodeOutOfRange, "梯形积分输入数组长度无效：至少需要 2 个等长采样点才能构成积分区间；正确范围：len(time_s) == len(signal) >= 2", nil)
 	}
 
 	c.mu.RLock()

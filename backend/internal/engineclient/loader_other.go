@@ -57,3 +57,63 @@ func (l *unsupportedLoader) ApplyM2TCD(cfg M2TcdConfig, timeS, moleFractionMolMo
 func (l *unsupportedLoader) ApplyM2FID(cfg M2FidConfig, timeS, massFractionKgKg, outResponseKgS []float64) (M2DetectorStats, error) {
 	return M2DetectorStats{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
 }
+
+func (l *unsupportedLoader) ComputeP4JamesMartin(in P4JamesMartinInput) (P4JamesMartinResult, error) {
+	return P4JamesMartinResult{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) ComputeP4PressureDrop(in P4PressureDropInput) (P4PressureDropResult, error) {
+	return P4PressureDropResult{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) ComputeP4KovatsIndex(in P4KovatsInput) (float64, error) {
+	return 0, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) ComputeP4RetentionCorrected(in P4RetentionInput) (P4RetentionResult, error) {
+	return P4RetentionResult{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) ComputeP4KovatsInvert(in P4KovatsInvertInput) (P4KovatsInvertResult, error) {
+	return P4KovatsInvertResult{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) ComputeP4LriInvert(in P4LriInvertInput) (float64, error) {
+	return 0, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) TpTotalDuration(prog TpProgram) (float64, error) {
+	return 0, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) TpEvalTemperature(prog TpProgram, timeS float64) (float64, error) {
+	return 0, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) TpVanTHoff(vth TpVanTHoffParams, tempK float64) (float64, error) {
+	return 0, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) TpSimulatePeak(in TpSimulationInput) (TpSimulationResult, error) {
+	return TpSimulationResult{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) EstimateDmFuller(in M3FullerInput) (float64, error) {
+	return 0, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) ComputeM3PlateHeight(in M3PlateInput) (M3PlateResult, error) {
+	return M3PlateResult{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) ComputeM3Curve(baseIn M3PlateInput, velocitiesMS []float64, outH []float64) error {
+	return newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) AnalyzeM4Peak(peak M4EmgPeakInput) (M4PeakAnalysis, error) {
+	return M4PeakAnalysis{}, newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
+
+func (l *unsupportedLoader) GenerateM4Chromatogram(cfg M1Config, peaks []M4EmgPeakInput, outTimeS, outSignal []float64, outAnalyses []M4PeakAnalysis) error {
+	return newError(ErrCodeUnsupportedOS, "native engine loading is only supported on Windows", nil)
+}
