@@ -13,6 +13,7 @@ const (
 	ErrCodeNullPointer   = "ENGINE_NULL_POINTER"
 	ErrCodeUnsupportedOS = "ENGINE_UNSUPPORTED_OS"
 	ErrCodeCoarseSample  = "ENGINE_SAMPLE_INTERVAL_TOO_COARSE"
+	ErrCodeMissingDs     = "ENGINE_MISSING_DS"
 )
 
 // EngineError represents a structured error returned by the engine client.

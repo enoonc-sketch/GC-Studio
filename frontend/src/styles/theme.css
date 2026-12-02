@@ -1,0 +1,211 @@
+/* GC Studio 统一浅色专业仪表风主题（离线可用，零外链字体/CDN） */
+
+:root {
+  /* 1. 品牌与主色（单一主色：克制工业蓝） */
+  --gc-color-primary: #1d5fa7;
+  --gc-color-primary-hover: #174d88;
+  --gc-color-primary-soft: #eaf2fb;
+  --gc-color-primary-border: #9ec0e6;
+
+  /* 2. 表面与冷灰背景 */
+  --gc-bg-app: #f4f6f8;
+  --gc-bg-surface: #ffffff;
+  --gc-bg-subtle: #f8fafc;
+  --gc-bg-muted: #eef2f6;
+
+  /* 3. 文字层级 */
+  --gc-text-primary: #111827;
+  --gc-text-secondary: #4b5563;
+  --gc-text-muted: #6b7280;
+  --gc-text-inverse: #ffffff;
+
+  /* 4. 边框与网格线 */
+  --gc-border-default: #d8dee6;
+  --gc-border-subtle: #e5eaf0;
+  --gc-border-strong: #b8c2ce;
+  --gc-chart-grid: #e8edf2;
+  --gc-chart-axis: #94a3b8;
+
+  /* 5. 状态与严重度（全站与 P8 诊断一致：info / warning / fault） */
+  --gc-status-ok: #15803d;
+  --gc-status-ok-bg: #ecfdf3;
+  --gc-status-ok-border: #a7f3d0;
+
+  --gc-severity-info: #0369a1;
+  --gc-severity-info-bg: #f0f9ff;
+  --gc-severity-info-border: #bae6fd;
+
+  --gc-severity-warning: #b45309;
+  --gc-severity-warning-bg: #fffbeb;
+  --gc-severity-warning-border: #fde68a;
+
+  --gc-severity-fault: #b91c1c;
+  --gc-severity-fault-bg: #fef2f2;
+  --gc-severity-fault-border: #fecaca;
+
+  /* 6. 差异值正负双通道 */
+  --gc-delta-positive: #0f766e;
+  --gc-delta-negative: #b91c1c;
+  --gc-delta-neutral: #4b5563;
+
+  /* 7. 色谱两路检测器固定配色（全站一致） */
+  --gc-signal-tcd: #1d5fa7;
+  --gc-signal-tcd-area: rgba(29, 95, 167, 0.12);
+  --gc-signal-fid: #c2410c;
+  --gc-signal-fid-area: rgba(194, 65, 12, 0.12);
+
+  /* 8. 字体与字号阶梯（纯本地系统字体栈，等宽数字） */
+  --gc-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --gc-font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+
+  --gc-text-xs: 12px;
+  --gc-text-sm: 13px;
+  --gc-text-base: 14px;
+  --gc-text-lg: 16px;
+  --gc-text-xl: 20px;
+  --gc-text-metric: 18px;
+  --gc-text-metric-lg: 22px;
+
+  /* 9. 间距阶梯 */
+  --gc-space-1: 4px;
+  --gc-space-2: 8px;
+  --gc-space-3: 12px;
+  --gc-space-4: 16px;
+  --gc-space-5: 20px;
+  --gc-space-6: 24px;
+
+  /* 10. 圆角与阴影 */
+  --gc-radius-sm: 4px;
+  --gc-radius-md: 6px;
+  --gc-radius-lg: 8px;
+  --gc-radius-pill: 999px;
+
+  --gc-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --gc-shadow-focus: 0 0 0 2px rgba(29, 95, 167, 0.22);
+}
+
+/* 基础重置（克制、不破坏既有结构） */
+body {
+  margin: 0;
+  background-color: var(--gc-bg-app);
+  color: var(--gc-text-primary);
+  font-family: var(--gc-font-sans);
+  font-size: var(--gc-text-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 关键数字统一呈现：加大一位、等宽数字、单位紧跟 */
+.gc-metric-value {
+  font-family: var(--gc-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--gc-text-metric);
+  font-weight: 600;
+  color: var(--gc-text-primary);
+  letter-spacing: -0.01em;
+}
+
+.gc-metric-unit {
+  margin-left: var(--gc-space-1);
+  font-family: var(--gc-font-sans);
+  font-size: var(--gc-text-xs);
+  font-weight: 500;
+  color: var(--gc-text-secondary);
+}
+
+.gc-num-cell {
+  font-family: var(--gc-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 状态双通道徽章（颜色 + 文字） */
+.gc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gc-space-1);
+  padding: 2px var(--gc-space-2);
+  border-radius: var(--gc-radius-pill);
+  border: 1px solid var(--gc-border-default);
+  font-size: var(--gc-text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.gc-badge--ok {
+  color: var(--gc-status-ok);
+  background: var(--gc-status-ok-bg);
+  border-color: var(--gc-status-ok-border);
+}
+
+.gc-badge--info {
+  color: var(--gc-severity-info);
+  background: var(--gc-severity-info-bg);
+  border-color: var(--gc-severity-info-border);
+}
+
+.gc-badge--warning {
+  color: var(--gc-severity-warning);
+  background: var(--gc-severity-warning-bg);
+  border-color: var(--gc-severity-warning-border);
+}
+
+.gc-badge--fault {
+  color: var(--gc-severity-fault);
+  background: var(--gc-severity-fault-bg);
+  border-color: var(--gc-severity-fault-border);
+}
+
+/* 通用卡片、空态与加载态 */
+.gc-card {
+  background: var(--gc-bg-surface);
+  border: 1px solid var(--gc-border-default);
+  border-radius: var(--gc-radius-lg);
+  box-shadow: var(--gc-shadow-card);
+  padding: var(--gc-space-4);
+}
+
+.gc-empty-state,
+.gc-loading-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  padding: var(--gc-space-5);
+  border: 1px dashed var(--gc-border-strong);
+  border-radius: var(--gc-radius-md);
+  background: var(--gc-bg-subtle);
+  color: var(--gc-text-secondary);
+  font-size: var(--gc-text-sm);
+  text-align: center;
+}
+
+/* 固定占位错误区，避免报错顶开下方布局 */
+.gc-error-slot {
+  min-height: 40px;
+  margin-bottom: var(--gc-space-3);
+}
+
+.gc-error-box {
+  padding: var(--gc-space-2) var(--gc-space-3);
+  border-radius: var(--gc-radius-md);
+  border: 1px solid var(--gc-severity-fault-border);
+  background: var(--gc-severity-fault-bg);
+  color: var(--gc-severity-fault);
+  font-size: var(--gc-text-sm);
+}
+
+/* 差异值正负双通道 */
+.gc-delta--pos {
+  color: var(--gc-delta-positive);
+}
+
+.gc-delta--neg {
+  color: var(--gc-delta-negative);
+}
+
+.gc-delta--zero {
+  color: var(--gc-delta-neutral);
+}

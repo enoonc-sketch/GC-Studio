@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -45,8 +46,8 @@ func TestM2ConfigValidation(t *testing.T) {
 		t.Fatalf("expected error for negative TCD tau_s")
 	} else {
 		var engErr *EngineError
-		if !errors.As(err, &engErr) || engErr.Code != ErrCodeOutOfRange {
-			t.Fatalf("expected %s, got %v", ErrCodeOutOfRange, err)
+		if !errors.As(err, &engErr) || engErr.Code != ErrCodeOutOfRange || !strings.Contains(engErr.Message, "发散") {
+			t.Fatalf("expected %s with reason, got %v", ErrCodeOutOfRange, err)
 		}
 	}
 
@@ -56,9 +57,15 @@ func TestM2ConfigValidation(t *testing.T) {
 		t.Fatalf("expected error for NaN ECN")
 	} else {
 		var engErr *EngineError
-		if !errors.As(err, &engErr) || engErr.Code != ErrCodeInvalidInput {
-			t.Fatalf("expected %s, got %v", ErrCodeInvalidInput, err)
+		if !errors.As(err, &engErr) || engErr.Code != ErrCodeInvalidInput || !strings.Contains(engErr.Message, "NaN/Inf") {
+			t.Fatalf("expected %s with reason, got %v", ErrCodeInvalidInput, err)
 		}
+	}
+
+	badFidFlow := sampleFidConfig()
+	badFidFlow.CarrierMassFlowKgS = 0
+	if err := badFidFlow.Validate(); err == nil || !strings.Contains(err.Error(), "质量流量型") {
+		t.Fatalf("expected reason for zero FID mass flow, got %v", err)
 	}
 }
 
@@ -99,7 +106,6 @@ func TestM2WindowsDLLDetectors(t *testing.T) {
 		t.Fatalf("GenerateM1Chromatogram failed: %v", err)
 	}
 
-	// TCD path (concentration-sensitive)
 	tcdOut := make([]float64, len(chrom.TimeS))
 	tcdStats, err := client.ApplyM2TCD(sampleTcdConfig(), chrom.TimeS, chrom.Signal, tcdOut)
 	if err != nil {
@@ -114,7 +120,6 @@ func TestM2WindowsDLLDetectors(t *testing.T) {
 		t.Fatalf("TCD area mismatch: got=%v want=%v", tcdArea, wantTcdArea)
 	}
 
-	// FID path (mass-flow-sensitive)
 	fidOut := make([]float64, len(chrom.TimeS))
 	fidStats, err := client.ApplyM2FID(sampleFidConfig(), chrom.TimeS, chrom.Signal, fidOut)
 	if err != nil {
