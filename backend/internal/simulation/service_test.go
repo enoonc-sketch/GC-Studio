@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/database"
@@ -150,6 +151,7 @@ func sampleSimInput(detectorType string) SimulationInput {
 	return SimulationInput{
 		Column: ColumnParams{
 			ColumnLengthM:    30.0,
+			InnerDiameterM:   2.5e-4,
 			LinearVelocityMS: 0.30,
 			VanDeemterAM:     1.0e-4,
 			VanDeemterBM2S:   4.5e-5,
@@ -200,7 +202,57 @@ func sampleSimInput(detectorType string) SimulationInput {
 	}
 }
 
+func TestSimulationInputValidationReasons(t *testing.T) {
+	cases := []struct {
+		name   string
+		det    string
+		mutate func(*SimulationInput)
+		wantKW string
+	}{
+		{"col_length_neg", DetectorTCD, func(in *SimulationInput) { in.Column.ColumnLengthM = -5 }, "死时间 tM=L/u"},
+		{"velocity_zero", DetectorTCD, func(in *SimulationInput) { in.Column.LinearVelocityMS = 0 }, "除零"},
+		{"vd_a_neg", DetectorTCD, func(in *SimulationInput) { in.Column.VanDeemterAM = -1e-4 }, "谱带展宽"},
+		{"vd_b_zero", DetectorTCD, func(in *SimulationInput) { in.Column.VanDeemterBM2S = 0 }, "u_opt"},
+		{"vd_c_neg", DetectorTCD, func(in *SimulationInput) { in.Column.VanDeemterCS = -1e-4 }, "u_opt"},
+		{"flow_mode_bad", DetectorTCD, func(in *SimulationInput) { in.Column.FlowMode = 9 }, "恒流"},
+		{"temp_mode_prog", DetectorTCD, func(in *SimulationInput) { in.Carrier.TemperatureMode = "programmed" }, "Van Deemter"},
+		{"temp_zero", DetectorTCD, func(in *SimulationInput) { in.Carrier.ColumnTemperatureK = 0 }, "绝对零度"},
+		{"carrier_mm_zero", DetectorTCD, func(in *SimulationInput) { in.Carrier.MolarMassKgMol = 0 }, "质量分数换算"},
+		{"no_components", DetectorTCD, func(in *SimulationInput) { in.Components = nil }, "至少包含 1 个组分"},
+		{"sampling_end_le_start", DetectorTCD, func(in *SimulationInput) { in.Sampling.EndTimeS = in.Sampling.StartTimeS }, "没有采样点"},
+		{"sampling_dt_zero", DetectorTCD, func(in *SimulationInput) { in.Sampling.SampleIntervalS = 0 }, "除零"},
+		{"noise_neg", DetectorTCD, func(in *SimulationInput) { in.Sampling.NoiseStddevSignal = -0.1 }, "统计意义"},
+		{"detector_bad", DetectorTCD, func(in *SimulationInput) { in.Detector.Type = "MS" }, "TCD 或 FID"},
+		{"tau_neg", DetectorTCD, func(in *SimulationInput) { in.Detector.TimeConstantTauS = -0.5 }, "发散"},
+		{"tcd_sens_zero", DetectorTCD, func(in *SimulationInput) { in.Detector.TcdSensitivityPerWMK = 0 }, "极性反转"},
+		{"fid_flow_zero", DetectorFID, func(in *SimulationInput) { in.Carrier.CarrierMassFlowKgS = 0 }, "质量流量型"},
+		{"comp_k_neg", DetectorTCD, func(in *SimulationInput) { in.Components[0].CapacityFactor = -0.5 }, "分配比"},
+		{"comp_area_neg", DetectorTCD, func(in *SimulationInput) { in.Components[0].PeakAreaMoleFractionS = -1 }, "进样总量"},
+		{"comp_ecn_zero", DetectorFID, func(in *SimulationInput) { in.Components[0].EffectiveCarbonNumber = 0 }, "有效碳数"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := sampleSimInput(tc.det)
+			tc.mutate(&in)
+			err := in.Validate()
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			if !strings.Contains(err.Error(), tc.wantKW) {
+				t.Fatalf("expected reason keyword %q in %q", tc.wantKW, err.Error())
+			}
+			if !strings.Contains(err.Error(), "正确范围") {
+				t.Fatalf("expected valid range hint in %q", err.Error())
+			}
+		})
+	}
+}
+
 func TestMoleToMassFractionConversion(t *testing.T) {
+	// He carrier (4.0026 g/mol), CH4 (16.04 g/mol) x1=0.01, C3H8 (44.10 g/mol) x2=0.02
+	// x_He = 0.97
+	// M_mix = 0.97*0.0040026 + 0.01*0.01604 + 0.02*0.04410 = 0.004924922 kg/mol
 	mHe := 0.0040026
 	mComps := []float64{0.01604, 0.04410}
 	xCurves := [][]float64{{0.01}, {0.02}}
@@ -220,6 +272,7 @@ func TestMoleToMassFractionConversion(t *testing.T) {
 	if math.Abs(wCurves[1][0]-wantW2) > 1e-12 {
 		t.Fatalf("C3H8 mass fraction mismatch: got=%v want=%v", wCurves[1][0], wantW2)
 	}
+	// Verify mass fraction != mole fraction when component molar mass differs from carrier.
 	if math.Abs(wCurves[1][0]-xCurves[1][0]) < 0.05 {
 		t.Fatalf("expected propane mass fraction to differ significantly from mole fraction in He carrier")
 	}
@@ -238,6 +291,7 @@ func TestPreviewDoesNotPersistAndRunReRunPreservesHistory(t *testing.T) {
 
 	svc := NewService(&mockEngine{}, runRepo, expLoader)
 
+	// 1. Preview does not persist any run.
 	prev, err := svc.Preview(ctx, inFID)
 	if err != nil {
 		t.Fatalf("Preview failed: %v", err)
@@ -249,6 +303,7 @@ func TestPreviewDoesNotPersistAndRunReRunPreservesHistory(t *testing.T) {
 		t.Fatalf("Preview must not persist runs, found %d", len(runRepo.runs))
 	}
 
+	// 2. Run using saved experiment snapshot.
 	run1, _, err := svc.Run(ctx, RunRequest{ExperimentID: "exp-1"})
 	if err != nil {
 		t.Fatalf("Run 1 failed: %v", err)
@@ -257,6 +312,7 @@ func TestPreviewDoesNotPersistAndRunReRunPreservesHistory(t *testing.T) {
 		t.Fatalf("expected done run with checksum, got %+v", run1)
 	}
 
+	// 3. Reopen and re-run same experiment with modified detector (TCD): must create a new record.
 	inTCD := sampleSimInput(DetectorTCD)
 	run2, res2, err := svc.Run(ctx, RunRequest{ExperimentID: "exp-1", Input: &inTCD})
 	if err != nil {

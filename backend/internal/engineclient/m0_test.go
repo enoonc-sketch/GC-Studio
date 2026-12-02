@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -31,15 +32,16 @@ func TestM0InputValidation(t *testing.T) {
 		name     string
 		mutate   func(*M0ColumnInput)
 		wantCode string
+		wantKW   string
 	}{
-		{"u_zero", func(in *M0ColumnInput) { in.LinearVelocityMS = 0 }, ErrCodeOutOfRange},
-		{"b_zero", func(in *M0ColumnInput) { in.VanDeemterBM2S = 0 }, ErrCodeOutOfRange},
-		{"c_neg", func(in *M0ColumnInput) { in.VanDeemterCS = -1e-4 }, ErrCodeOutOfRange},
-		{"k_neg", func(in *M0ColumnInput) { in.CapacityFactor = -0.1 }, ErrCodeOutOfRange},
-		{"dt_zero", func(in *M0ColumnInput) { in.SampleIntervalS = 0 }, ErrCodeOutOfRange},
-		{"bad_flow_mode", func(in *M0ColumnInput) { in.FlowMode = 0 }, ErrCodeOutOfRange},
-		{"nan_length", func(in *M0ColumnInput) { in.ColumnLengthM = math.NaN() }, ErrCodeInvalidInput},
-		{"inf_velocity", func(in *M0ColumnInput) { in.LinearVelocityMS = math.Inf(1) }, ErrCodeInvalidInput},
+		{"u_zero", func(in *M0ColumnInput) { in.LinearVelocityMS = 0 }, ErrCodeOutOfRange, "除零"},
+		{"b_zero", func(in *M0ColumnInput) { in.VanDeemterBM2S = 0 }, ErrCodeOutOfRange, "u_opt"},
+		{"c_neg", func(in *M0ColumnInput) { in.VanDeemterCS = -1e-4 }, ErrCodeOutOfRange, "u_opt"},
+		{"k_neg", func(in *M0ColumnInput) { in.CapacityFactor = -0.1 }, ErrCodeOutOfRange, "分配比"},
+		{"dt_zero", func(in *M0ColumnInput) { in.SampleIntervalS = 0 }, ErrCodeOutOfRange, "采样网格"},
+		{"bad_flow_mode", func(in *M0ColumnInput) { in.FlowMode = 0 }, ErrCodeOutOfRange, "恒流"},
+		{"nan_length", func(in *M0ColumnInput) { in.ColumnLengthM = math.NaN() }, ErrCodeInvalidInput, "NaN/Inf"},
+		{"inf_velocity", func(in *M0ColumnInput) { in.LinearVelocityMS = math.Inf(1) }, ErrCodeInvalidInput, "NaN/Inf"},
 	}
 
 	for _, tc := range cases {
@@ -54,12 +56,15 @@ func TestM0InputValidation(t *testing.T) {
 			if !errors.As(err, &engErr) || engErr.Code != tc.wantCode {
 				t.Fatalf("expected %s, got %v", tc.wantCode, err)
 			}
+			if !strings.Contains(engErr.Message, tc.wantKW) {
+				t.Fatalf("expected keyword %q in %q", tc.wantKW, engErr.Message)
+			}
 		})
 	}
 
 	badRs := M0ResolutionInput{RetentionTime1S: 100, PeakWidthBase1S: 0, RetentionTime2S: 110, PeakWidthBase2S: 5}
-	if err := badRs.Validate(); err == nil {
-		t.Fatalf("expected error for zero peak width in resolution input")
+	if err := badRs.Validate(); err == nil || !strings.Contains(err.Error(), "除零") {
+		t.Fatalf("expected reason for zero peak width in resolution input, got %v", err)
 	}
 }
 
@@ -103,7 +108,6 @@ func TestM0WindowsDLLAnalytical(t *testing.T) {
 	assertRel("N", res1.PlateNumber, 75000.0, 1e-3)
 	assertRel("tR", res1.RetentionTimeS, 350.0, 1e-3)
 	assertRel("h_i", res1.PeakHeightSignal, expectedHeight, 5e-3)
-	// Verify reconstructed peak area from h_i and sigma stays within <0.5% tolerance.
 	reconstructedArea := res1.PeakHeightSignal * res1.SigmaS * math.Sqrt(2.0*math.Pi)
 	assertRel("peak_area", reconstructedArea, in.PeakAreaSignalS, 5e-3)
 	assertRel("repro_tR", res2.RetentionTimeS, res1.RetentionTimeS, 1e-9)

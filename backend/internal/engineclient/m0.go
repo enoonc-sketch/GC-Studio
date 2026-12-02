@@ -57,21 +57,35 @@ func (in M0ColumnInput) Validate() error {
 	}
 	for _, v := range vals {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return newError(ErrCodeInvalidInput, "all M0 input parameters must be finite numbers", nil)
+			return newError(ErrCodeInvalidInput, "M0 输入参数包含 NaN/Inf：非有限数值会破坏经典色谱公式计算并产生无效结果；正确范围：所有物理量均须为有限实数", nil)
 		}
 	}
-	if in.ColumnLengthM <= 0 ||
-		in.LinearVelocityMS <= 0 ||
-		in.VanDeemterAM < 0 ||
-		in.VanDeemterBM2S <= 0 ||
-		in.VanDeemterCS <= 0 ||
-		in.CapacityFactor < 0 ||
-		in.PeakAreaSignalS < 0 ||
-		in.SampleIntervalS <= 0 {
-		return newError(ErrCodeOutOfRange, "M0 input parameters violate physical domain bounds", nil)
+	if in.ColumnLengthM <= 0 {
+		return newError(ErrCodeOutOfRange, "柱长 column_length_m 必须是正数：柱长是物理长度，零或负值没有意义，且死时间 tM=L/u 和理论塔板数 N=L/H 无法计算；正确范围：> 0 m", nil)
+	}
+	if in.LinearVelocityMS <= 0 {
+		return newError(ErrCodeOutOfRange, "线速度 linear_velocity_m_s 必须是正数：零或负流速会导致死时间 tM=L/u 与 Van Deemter 项 B/u 出现除零或负时间；正确范围：> 0 m/s", nil)
+	}
+	if in.VanDeemterAM < 0 {
+		return newError(ErrCodeOutOfRange, "涡流扩散项 van_deemter_a_m 不能为负：涡流扩散只会增加谱带展宽，负值没有物理意义；正确范围：>= 0 m", nil)
+	}
+	if in.VanDeemterBM2S <= 0 {
+		return newError(ErrCodeOutOfRange, "纵向扩散项 van_deemter_b_m2_s 必须是正数：零或负值会导致最优线速度 u_opt=√(B/C) 无法求得有效正值；正确范围：> 0 m²/s", nil)
+	}
+	if in.VanDeemterCS <= 0 {
+		return newError(ErrCodeOutOfRange, "传质阻力项 van_deemter_c_s 必须是正数：零或负值会导致最优线速度 u_opt=√(B/C) 出现除零或虚数；正确范围：> 0 s", nil)
+	}
+	if in.CapacityFactor < 0 {
+		return newError(ErrCodeOutOfRange, "容量因子 capacity_factor 不能为负：k' 是组分在固定相与流动相中的分配比，负值不存在且 tR=tM(1+k') 会算出比死时间还短的保留时间；正确范围：>= 0", nil)
+	}
+	if in.PeakAreaSignalS < 0 {
+		return newError(ErrCodeOutOfRange, "峰面积 peak_area_signal_s 不能为负：峰面积代表组分进样总量，负面积没有物理意义；正确范围：>= 0", nil)
+	}
+	if in.SampleIntervalS <= 0 {
+		return newError(ErrCodeOutOfRange, "采样间隔 sample_interval_s 必须是正数：零或负步长无法生成有效采样网格；正确范围：> 0 s", nil)
 	}
 	if in.FlowMode != FlowModeConstantFlow && in.FlowMode != FlowModeConstantPressure {
-		return newError(ErrCodeOutOfRange, "flow_mode must be constant_flow (1) or constant_pressure (2)", nil)
+		return newError(ErrCodeOutOfRange, "流控模式 flow_mode 无效：仅支持恒流或恒压工况；正确范围：1（恒流）或 2（恒压）", nil)
 	}
 	return nil
 }
@@ -86,10 +100,10 @@ func (in M0ResolutionInput) Validate() error {
 	}
 	for _, v := range vals {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return newError(ErrCodeInvalidInput, "resolution inputs must be finite numbers", nil)
+			return newError(ErrCodeInvalidInput, "分离度输入包含 NaN/Inf：非有限数值无法计算分离度 Rs；正确范围：所有保留时间与峰宽均须为有限正数", nil)
 		}
 		if v <= 0 {
-			return newError(ErrCodeOutOfRange, "retention times and peak widths must be > 0", nil)
+			return newError(ErrCodeOutOfRange, "分离度输入的保留时间或基线峰宽非正：零或负峰宽会导致 Rs=2|tR2-tR1|/(wb1+wb2) 出现除零或无物理意义的分离度；正确范围：所有 tR 与 wb 均须 > 0 s", nil)
 		}
 	}
 	return nil

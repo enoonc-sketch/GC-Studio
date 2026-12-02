@@ -121,85 +121,99 @@ function relDiffPct(a: number | undefined, b: number | undefined): string {
 
 <style scoped>
 .compare-card {
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  background: #ffffff;
-  padding: 14px;
+  border: 1px solid var(--gc-border-default);
+  border-radius: var(--gc-radius-lg);
+  background: var(--gc-bg-surface);
+  box-shadow: var(--gc-shadow-card);
+  padding: var(--gc-space-4);
 }
 
 .compare-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: var(--gc-space-3);
+  margin-bottom: var(--gc-space-3);
 }
 
 .compare-header h3 {
   margin: 0;
-  font-size: 15px;
-  color: #111827;
+  font-size: var(--gc-text-lg);
+  color: var(--gc-text-primary);
 }
 
 .badge {
-  font-size: 12px;
-  padding: 3px 8px;
-  border-radius: 4px;
+  font-size: var(--gc-text-xs);
+  padding: 2px var(--gc-space-2);
+  border-radius: var(--gc-radius-pill);
   font-weight: 600;
 }
 
 .badge-ok {
-  background: #ecfdf5;
-  color: #065f46;
-  border: 1px solid #a7f3d0;
+  background: var(--gc-status-ok-bg);
+  color: var(--gc-status-ok);
+  border: 1px solid var(--gc-status-ok-border);
 }
 
 .badge-diff {
-  background: #eff6ff;
-  color: #1e40af;
-  border: 1px solid #bfdbfe;
+  background: var(--gc-severity-info-bg);
+  color: var(--gc-severity-info);
+  border: 1px solid var(--gc-severity-info-border);
 }
 
 .summary-grid {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: #374151;
-  margin-bottom: 10px;
+  gap: var(--gc-space-1);
+  font-size: var(--gc-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--gc-text-secondary);
+  margin-bottom: var(--gc-space-3);
 }
 
 .metrics-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--gc-text-xs);
 }
 
 .metrics-table th,
 .metrics-table td {
-  border: 1px solid #e5e7eb;
-  padding: 6px 8px;
+  border: 1px solid var(--gc-border-subtle);
+  padding: var(--gc-space-2);
   text-align: left;
 }
 
+.metrics-table td:not(:first-child) {
+  font-family: var(--gc-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .metrics-table th {
-  background: #f9fafb;
-  color: #111827;
+  background: var(--gc-bg-subtle);
+  color: var(--gc-text-primary);
   font-weight: 600;
 }
 
 .rs-block {
-  margin-top: 12px;
+  margin-top: var(--gc-space-3);
 }
 
 .rs-block h4 {
-  margin: 0 0 6px;
-  font-size: 13px;
-  color: #111827;
+  margin: 0 0 var(--gc-space-2);
+  font-size: var(--gc-text-sm);
+  color: var(--gc-text-primary);
 }
 
 .empty-note {
-  color: #6b7280;
-  font-size: 13px;
+  color: var(--gc-text-secondary);
+  font-size: var(--gc-text-sm);
+  padding: var(--gc-space-4);
+  background: var(--gc-bg-subtle);
+  border: 1px dashed var(--gc-border-strong);
+  border-radius: var(--gc-radius-md);
+  text-align: center;
 }
 </style>

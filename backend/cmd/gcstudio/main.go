@@ -13,13 +13,21 @@ import (
 	"time"
 
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/api"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/chromatogram"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/columnlib"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/comms"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/compare"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/config"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/database"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/diagnosis"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/engineclient"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/experiment"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/instrument"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/logging"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/opcua"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/report"
 	"github.com/enoonc-sketch/GC-Studio/backend/internal/simulation"
+	"github.com/enoonc-sketch/GC-Studio/backend/internal/teaching"
 )
 
 const appVersion = "0.1.0"
@@ -120,6 +128,19 @@ func main() {
 	runRepo := database.NewSimulationRunRepo(db)
 	simSvc := simulation.NewService(ec, runRepo, expRepo)
 	colSvc := columnlib.NewService(database.NewColumnRepo(db))
+	cmpSvc := compare.NewService(ec, simSvc, colSvc, expRepo)
+	chromSvc := chromatogram.NewService(chromatogram.NewSQLiteRepository(db.SQLDB()))
+	instSvc := instrument.NewService(instrument.NewSQLiteRepository(db.SQLDB()), simSvc, colSvc)
+	if nRec, recErr := instSvc.RecoverInterruptedRuns(ctx); recErr != nil {
+		logger.Warnf("failed to recover interrupted instrument runs: %v", recErr)
+	} else if nRec > 0 {
+		logger.Infof("recovered %d interrupted instrument run(s) as ABORTED", nRec)
+	}
+	commsSvc := comms.NewService()
+	opcuaSvc := opcua.NewService()
+	diagSvc := diagnosis.NewService(diagnosis.NewSQLiteRepository(db.SQLDB()), chromSvc, instSvc)
+	reportSvc := report.NewService(report.NewSQLiteRepository(db.SQLDB()), appVersion, chromSvc, instSvc, diagSvc, expSvc, simSvc)
+	teachSvc := teaching.NewService(teaching.NewSQLiteRepository(db.SQLDB()))
 
 	shutdownCh := make(chan struct{}, 1)
 	triggerShutdown := func() {
@@ -133,6 +154,14 @@ func main() {
 		Experiments:   expSvc,
 		Simulation:    simSvc,
 		Columns:       colSvc,
+		Compare:       cmpSvc,
+		Chromatograms: chromSvc,
+		Instrument:    instSvc,
+		Comms:         commsSvc,
+		OPCUA:         opcuaSvc,
+		Diagnosis:     diagSvc,
+		Reports:       reportSvc,
+		Teaching:      teachSvc,
 		FrontendDir:   resolveFrontendDir(),
 		ShutdownToken: os.Getenv("GCSTUDIO_SHUTDOWN_TOKEN"),
 		OnShutdown:    triggerShutdown,

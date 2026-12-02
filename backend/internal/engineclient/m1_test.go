@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -42,44 +43,40 @@ func TestM1InputValidation(t *testing.T) {
 		t.Fatalf("expected valid M1 inputs, got %v", err)
 	}
 
-	// Coarse sample interval: dt = 0.30 > min(sigma)/5 = 1.2/5 = 0.24
 	coarseCfg := cfg
 	coarseCfg.SampleIntervalS = 0.30
 	if err := ValidateM1Inputs(coarseCfg, peaks); err == nil {
 		t.Fatalf("expected error for coarse sample_interval_s")
 	} else {
 		var engErr *EngineError
-		if !errors.As(err, &engErr) || engErr.Code != ErrCodeCoarseSample {
-			t.Fatalf("expected %s, got %v", ErrCodeCoarseSample, err)
+		if !errors.As(err, &engErr) || engErr.Code != ErrCodeCoarseSample || !strings.Contains(engErr.Message, "峰形失真") {
+			t.Fatalf("expected %s with reason, got %v", ErrCodeCoarseSample, err)
 		}
 	}
 
-	// Empty peak slice
 	if err := ValidateM1Inputs(cfg, nil); err == nil {
 		t.Fatalf("expected error for empty peaks")
 	} else {
 		var engErr *EngineError
-		if !errors.As(err, &engErr) || engErr.Code != ErrCodeZeroLength {
-			t.Fatalf("expected %s, got %v", ErrCodeZeroLength, err)
+		if !errors.As(err, &engErr) || engErr.Code != ErrCodeZeroLength || !strings.Contains(engErr.Message, "至少包含 1 个峰") {
+			t.Fatalf("expected %s with reason, got %v", ErrCodeZeroLength, err)
 		}
 	}
 
-	// Invalid time range
 	badCfg := cfg
 	badCfg.EndTimeS = badCfg.StartTimeS
-	if err := ValidateM1Inputs(badCfg, peaks); err == nil {
-		t.Fatalf("expected error for end_time_s <= start_time_s")
+	if err := ValidateM1Inputs(badCfg, peaks); err == nil || !strings.Contains(err.Error(), "没有采样点") {
+		t.Fatalf("expected reason for end_time_s <= start_time_s, got %v", err)
 	}
 
-	// NaN peak area
 	nanPeaks := sampleM1Peaks()
 	nanPeaks[0].PeakAreaSignalS = math.NaN()
 	if err := ValidateM1Inputs(cfg, nanPeaks); err == nil {
 		t.Fatalf("expected error for NaN peak area")
 	} else {
 		var engErr *EngineError
-		if !errors.As(err, &engErr) || engErr.Code != ErrCodeInvalidInput {
-			t.Fatalf("expected %s, got %v", ErrCodeInvalidInput, err)
+		if !errors.As(err, &engErr) || engErr.Code != ErrCodeInvalidInput || !strings.Contains(engErr.Message, "NaN/Inf") {
+			t.Fatalf("expected %s with reason, got %v", ErrCodeInvalidInput, err)
 		}
 	}
 }
@@ -121,7 +118,6 @@ func TestM1WindowsDLLChromatogram(t *testing.T) {
 		t.Fatalf("trapezoid area error too large: got=%v expected=%v rel=%e", area, expectedTotal, relErr)
 	}
 
-	// Verify reproducibility with seeded noise within 1e-9 relative tolerance.
 	noisyCfg := cfg
 	noisyCfg.BaselineSignal = 2.0
 	noisyCfg.NoiseStddevSignal = 0.05

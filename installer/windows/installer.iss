@@ -11,7 +11,8 @@
 
 #define MyAppName "GC Studio"
 #define MyAppPublisher "GC Studio Project"
-#define MyAppExeName "gcstudio-launcher.exe"
+#define MyAppExeName "GC Studio.exe"
+#define MyLauncherExeName "gcstudio-launcher.exe"
 #define MyStagingDir "..\..\build\staging"
 #define MyOutputDir "..\..\build\installer"
 
@@ -43,7 +44,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-; Backend, native C++20 engine DLL, and Launcher
+; Native desktop window shell, Backend, native C++20 engine DLL, and CLI Launcher
+Source: "{#MyStagingDir}\GC Studio.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#MyStagingDir}\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#MyStagingDir}\gcstudio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyStagingDir}\gc_engine.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MyStagingDir}\gcstudio-launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -56,17 +59,17 @@ Source: "{#MyStagingDir}\frontend\dist\*"; DestDir: "{app}\frontend\dist"; Flags
 Name: "{app}\data"; Permissions: users-modify
 
 [Icons]
-Name: "{group}\{#MyAppName} (Start Backend)"; Filename: "{app}\{#MyAppExeName}"; Parameters: "start -bin ""{app}\gcstudio.exe"" -addr 127.0.0.1:18080 -config ""{app}\data\config.json"" -state ""{app}\data\launcher.state.json"""; WorkingDir: "{app}"
-Name: "{group}\{#MyAppName} (Open Editor)"; Filename: "http://127.0.0.1:18080/"
-Name: "{group}\{#MyAppName} (Stop Backend)"; Filename: "{app}\{#MyAppExeName}"; Parameters: "stop -state ""{app}\data\launcher.state.json"""; WorkingDir: "{app}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "start -bin ""{app}\gcstudio.exe"" -addr 127.0.0.1:18080 -config ""{app}\data\config.json"" -state ""{app}\data\launcher.state.json"""; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [UninstallRun]
 ; Ensure backend is stopped cleanly before uninstalling so no orphan process or file lock remains
-Filename: "{app}\{#MyAppExeName}"; Parameters: "stop -state ""{app}\data\launcher.state.json"""; Flags: runhidden skipifdoesntexist; RunOnceId: "StopGCStudioBackend"
+Filename: "{app}\{#MyLauncherExeName}"; Parameters: "stop -state ""{app}\data\launcher.state.json"""; Flags: runhidden skipifdoesntexist; RunOnceId: "StopGCStudioBackend"
 
 [UninstallDelete]
 Type: files; Name: "{app}\data\launcher.state.json"
 Type: dirifempty; Name: "{app}\data"
 Type: dirifempty; Name: "{app}"
+
+

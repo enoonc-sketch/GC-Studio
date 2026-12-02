@@ -1,3 +1,7 @@
+param(
+    [string]$WebView2SdkDir = $env:WEBVIEW2_SDK_DIR
+)
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
@@ -15,6 +19,7 @@ if ([string]::IsNullOrWhiteSpace($AppVersion)) {
 
 $BuildRoot = Join-Path $RepoRoot "build"
 $EngineBuildDir = Join-Path $BuildRoot "engine"
+$DesktopBuildDir = Join-Path $BuildRoot "desktop"
 $StagingDir = Join-Path $BuildRoot "staging"
 $InstallerOutDir = Join-Path $BuildRoot "installer"
 $IssPath = Join-Path $RepoRoot "installer\windows\installer.iss"
@@ -22,7 +27,7 @@ $IssPath = Join-Path $RepoRoot "installer\windows\installer.iss"
 Write-Host "=== GC Studio Offline Installer Build (v$AppVersion) ===" -ForegroundColor Cyan
 
 # 1. Build C++20 Engine DLL
-Write-Host "[1/6] Building C++20 Engine DLL..." -ForegroundColor Cyan
+Write-Host "[1/7] Building C++20 Engine DLL..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $EngineBuildDir | Out-Null
 cmake -S (Join-Path $RepoRoot "engine") -B $EngineBuildDir
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -40,7 +45,7 @@ if (-not $DllPath) {
 }
 
 # 2. Build Go Backend (no cgo) & Launcher
-Write-Host "[2/6] Building Go Backend & Launcher (CGO_ENABLED=0)..." -ForegroundColor Cyan
+Write-Host "[2/7] Building Go Backend & Launcher (CGO_ENABLED=0)..." -ForegroundColor Cyan
 if (Test-Path $StagingDir) {
     Remove-Item -Recurse -Force $StagingDir
 }
@@ -63,8 +68,50 @@ try {
     Pop-Location
 }
 
-# 3. Build Frontend static bundle
-Write-Host "[3/6] Building Frontend static bundle..." -ForegroundColor Cyan
+# 3. Build Native Desktop Window (Win32 + WebView2) and stage GC Studio.exe
+Write-Host "[3/7] Building Native Desktop Window (GC Studio.exe)..." -ForegroundColor Cyan
+if ([string]::IsNullOrWhiteSpace($WebView2SdkDir)) {
+    Write-Error "WEBVIEW2_SDK_DIR is required. Pass -WebView2SdkDir <path> or set `$env:WEBVIEW2_SDK_DIR to the Microsoft.Web.WebView2 NuGet package root."
+    exit 1
+}
+$WebView2Header = Join-Path $WebView2SdkDir "build\native\include\WebView2.h"
+if (-not (Test-Path $WebView2Header)) {
+    Write-Error "WebView2.h not found at $WebView2Header. Check WEBVIEW2_SDK_DIR points to Microsoft.Web.WebView2 package root."
+    exit 1
+}
+
+New-Item -ItemType Directory -Force -Path $DesktopBuildDir | Out-Null
+cmake -S (Join-Path $RepoRoot "desktop") -B $DesktopBuildDir "-DWEBVIEW2_SDK_DIR=$WebView2SdkDir"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+cmake --build $DesktopBuildDir --config Release
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$DesktopExeCandidates = @(
+    (Join-Path $DesktopBuildDir "Release\GC Studio.exe"),
+    (Join-Path $DesktopBuildDir "GC Studio.exe")
+)
+$DesktopExePath = $DesktopExeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $DesktopExePath) {
+    Write-Error "GC Studio.exe not found under $DesktopBuildDir"
+    exit 1
+}
+Copy-Item $DesktopExePath (Join-Path $StagingDir "GC Studio.exe")
+
+$WebView2StaticLib = Join-Path $WebView2SdkDir "build\native\x64\WebView2LoaderStatic.lib"
+$WebView2LoaderCandidates = @(
+    (Join-Path $DesktopBuildDir "Release\WebView2Loader.dll"),
+    (Join-Path $DesktopBuildDir "WebView2Loader.dll")
+)
+if (-not (Test-Path $WebView2StaticLib)) {
+    $WebView2LoaderCandidates += (Join-Path $WebView2SdkDir "build\native\x64\WebView2Loader.dll")
+}
+$WebView2LoaderPath = $WebView2LoaderCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($WebView2LoaderPath) {
+    Copy-Item $WebView2LoaderPath (Join-Path $StagingDir "WebView2Loader.dll")
+}
+
+# 4. Build Frontend static bundle
+Write-Host "[4/7] Building Frontend static bundle..." -ForegroundColor Cyan
 Push-Location (Join-Path $RepoRoot "frontend")
 try {
     if (-not (Test-Path "node_modules")) {
@@ -77,16 +124,16 @@ try {
     Pop-Location
 }
 
-# 4. Stage artifacts
-Write-Host "[4/6] Staging release artifacts..." -ForegroundColor Cyan
+# 5. Stage artifacts
+Write-Host "[5/7] Staging release artifacts..." -ForegroundColor Cyan
 Copy-Item $DllPath (Join-Path $StagingDir "gc_engine.dll")
 Copy-Item $VersionFile (Join-Path $StagingDir "VERSION")
 $FrontendStageDir = Join-Path $StagingDir "frontend\dist"
 New-Item -ItemType Directory -Force -Path $FrontendStageDir | Out-Null
 Copy-Item -Recurse -Force (Join-Path $RepoRoot "frontend\dist\*") $FrontendStageDir
 
-# 5. Locate Inno Setup Compiler (ISCC.exe) and compile installer
-Write-Host "[5/6] Compiling Inno Setup installer..." -ForegroundColor Cyan
+# 6. Locate Inno Setup Compiler (ISCC.exe) and compile installer
+Write-Host "[6/7] Compiling Inno Setup installer..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $InstallerOutDir | Out-Null
 
 $IsccCandidates = @(
@@ -118,8 +165,8 @@ if ($SizeBytes -gt (200MB)) {
     exit 1
 }
 
-# 6. Compute SHA-256 checksum and write .sha256 file alongside installer
-Write-Host "[6/6] Computing SHA-256 checksum..." -ForegroundColor Cyan
+# 7. Compute SHA-256 checksum and write .sha256 file alongside installer
+Write-Host "[7/7] Computing SHA-256 checksum..." -ForegroundColor Cyan
 $Hash = (Get-FileHash -Algorithm SHA256 -Path $InstallerExe).Hash.ToLowerInvariant()
 $FileName = Split-Path -Leaf $InstallerExe
 $ShaFile = "$InstallerExe.sha256"
